@@ -58,6 +58,17 @@ def test_buchung_wartet_nicht_auf_den_mailserver(client, db, knapp, artikel):
     post.assert_not_called()
 
 
+def test_kaputte_einstellung_verhindert_keine_buchung(auth_client, db, knapp, monkeypatch, caplog):
+    monkeypatch.setenv("QR_AUFSCHLAG", "zehn")
+    datei = make_excel([{"id": knapp.id, "betrag": -5}])
+    auth_client.post("/admin/guthaben/guthaben_import", data={"file": (datei, "a.xlsx")})
+
+    db.session.refresh(knapp)
+    assert (knapp.guthaben, Buchung.query.count()) == (-1400, 1)
+    assert _mails() == []
+    assert "nicht erstellt" in caplog.text
+
+
 def test_fehlgeschlagene_buchung_verschickt_nichts(client, db, knapp, artikel):
     with patch("blueprints.bar.db.session.commit", side_effect=RuntimeError):
         assert _kaufen(client, knapp, artikel).status_code == 500

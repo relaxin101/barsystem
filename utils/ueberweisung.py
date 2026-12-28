@@ -1,11 +1,14 @@
 """QR-Code für Banking-Apps (EPC-Format), passend zur Auto-Aufbuchung."""
 
+import io
 import logging
 from decimal import Decimal
 
 import segno.helpers
+from markupsafe import Markup
 
 from utils.admin import suche_mitglied
+from utils.brevo import _eur
 from utils.einstellungen import einstellung, iban_gueltig
 
 logger = logging.getLogger(__name__)
@@ -59,3 +62,20 @@ def fuer_buchen_seite(mitglied):
     except ValueError:  # z. B. zu langer Name oder Tippfehler in der .env: Buchen muss trotzdem gehen
         logger.exception("QR-Code für Mitglied #%d nicht erstellbar", mitglied.id)
         return {"svg": None}
+
+
+def fuer_mail(mitglied, betrag):
+    """Gibt (PNG, HTML mit den Zahlungsdaten) zurück oder (None, None). Ohne Code geht die Mail trotzdem raus."""
+    zweck = verwendungszweck(mitglied) if mitglied and qr_eingerichtet() else None
+    if not zweck:
+        return None, None
+    png = io.BytesIO()
+    try:
+        qr_code(betrag, zweck).save(png, kind="png", scale=6)
+    except ValueError:
+        logger.exception("QR-Code für Mitglied #%d nicht erstellbar", mitglied.id)
+        return None, None
+    html = Markup("Betrag: {}<br>An: {}<br>IBAN: {}<br>Verwendungszweck: {}").format(
+        _eur(betrag), einstellung("QR_EMPFAENGER"), einstellung("QR_IBAN"), zweck,
+    )
+    return png.getvalue(), html

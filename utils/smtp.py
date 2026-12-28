@@ -36,7 +36,7 @@ def _verbinden():
     return server
 
 
-def _nachricht(betreff, adresse, name, text, html):
+def _nachricht(betreff, adresse, name, text, html, qr_png):
     absender = einstellung("BREVO_SENDER_MAIL")
     nachricht = EmailMessage()
     nachricht["Subject"] = betreff
@@ -46,6 +46,10 @@ def _nachricht(betreff, adresse, name, text, html):
     nachricht["Message-ID"] = make_msgid(domain=absender.partition("@")[2])
     nachricht.set_content(text)
     nachricht.add_alternative(html, subtype="html")
+    if qr_png:
+        nachricht.get_body(("html",)).add_related(
+            qr_png, "image", "png", cid="<qr>", disposition="inline", filename="ueberweisung.png",
+        )
     return nachricht
 
 
@@ -54,10 +58,10 @@ def _abgelehnt(code):
     return SpaeterNochmal if 400 <= code < 500 else MailAbgelehnt
 
 
-def smtp_senden(betreff, adresse, name, text, html):
+def smtp_senden(betreff, adresse, name, text, html, qr_png=None):
     """Wirft NichtErreichbar, SpaeterNochmal oder MailAbgelehnt, sonst wie utils.brevo.brevo_senden."""
     try:
-        nachricht = _nachricht(betreff, adresse, name, text, html)
+        nachricht = _nachricht(betreff, adresse, name, text, html, qr_png)
     except Exception as e:  # z. B. ungültige Adresse oder Zeilenumbruch im Betreff
         raise MailAbgelehnt(f"Mail nicht erstellbar: {e}") from e
 

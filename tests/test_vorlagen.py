@@ -1,4 +1,5 @@
 """Vorlagen und die zwei Versandwege (SMTP und Brevo-API)."""
+import base64
 import json
 import smtplib
 from unittest.mock import MagicMock, patch
@@ -6,10 +7,10 @@ from unittest.mock import MagicMock, patch
 import pytest
 import requests
 
-from models import Aussendung, Mail
+from models import Aussendung, Mail, Mitglied
 from utils.brevo import MailAbgelehnt, NichtErreichbar, SpaeterNochmal
 from utils.einstellungen import einstellung, pruefen, speichern
-from utils.mails import einreihen, senden, single_mail
+from utils.mails import einreihen, senden, single_mail, werte_fuer
 from utils.vorlagen import zerlegen
 
 
@@ -118,7 +119,6 @@ def test_smtp_limit_pro_lauf(smtp, db):
     for i in range(12):
         einreihen("aussendung", f"m{i}@example.org", "M", "S", {
             "nachricht": "N", "vorlage": "", "guthaben": "0",
-            "verbrauch": None, "gutschrift": None, "abbuchung": None,
         })
     db.session.commit()
 
@@ -182,3 +182,67 @@ def test_protokoll_nennt_die_verwendete_vorlage(auth_client, db, brevo, mitglied
     auth_client.post("/admin/aussendungen/send", json={"subject": "S", "message": "M", "alle_mitglieder": True})
     assert json.loads(Mail.query.one().daten)["vorlage"] == "jinja:standard.html"
     assert "[Jinja] standard.html" in auth_client.get("/admin/aussendungen/").get_data(as_text=True)
+
+
+@pytest.fixture()
+def schuldner(db, monkeypatch):
+    speichern({"QR_IBAN": "AT61 1904 3002 3457 3201", "QR_EMPFAENGER": "Bar & Co"}, "test")
+    m = Mitglied(name="Jörg", email="m@example.org", guthaben=-2350, aktiv=True)
+    db.session.add(m)
+    db.session.commit()
+    monkeypatch.setattr("utils.ueberweisung.suche_mitglied", lambda text, limit=None: [m])
+    return m
+
+
+def _einreihen(db, mitglied):
+    einreihen("schwaerzung", mitglied.email, mitglied.name, "S", werte_fuer(mitglied, "N", "jinja:standard.html"))
+    db.session.commit()
+
+
+def test_smtp_mail_zeigt_den_qr_code_im_text(smtp, db, schuldner):
+    _einreihen(db, schuldner)
+    senden()
+
+    mail = smtp.send_message.call_args.args[0]
+    html = mail.get_body(("html",)).get_content()
+    assert 'src="cid:qr"' in html
+    assert "Betrag: € 33,50<br>An: Bar &amp; Co<br>" in html
+    assert "Verwendungszweck: BS Jörg" in html
+    bild, = [teil for teil in mail.walk() if teil.get_content_type() == "image/png"]
+    assert bild["Content-ID"] == "<qr>"
+    assert bild.get_content_disposition() == "inline"
+    assert bild.get_content().startswith(b"\x89PNG")
+
+
+def test_brevo_mail_hat_den_qr_code_im_anhang(brevo, db, schuldner):
+    _einreihen(db, schuldner)
+    senden()
+
+    gesendet = brevo.call_args.kwargs["json"]
+    assert "Der QR-Code ist im Anhang." in gesendet["htmlContent"]
+    anhang, = gesendet["attachment"]
+    assert base64.b64decode(anhang["content"]).startswith(b"\x89PNG")
+
+
+@pytest.mark.parametrize("grund", ["im Plus", "keine IBAN", "Name nicht eindeutig", "Mitglied gelöscht"])
+def test_mail_ohne_qr_code(brevo, db, schuldner, monkeypatch, grund):
+    if grund == "im Plus":
+        schuldner.guthaben = 100
+    elif grund == "keine IBAN":
+        speichern({"QR_IBAN": ""}, "test")
+    elif grund == "Name nicht eindeutig":
+        monkeypatch.setattr("utils.ueberweisung.suche_mitglied", lambda text, limit=None: [])
+    _einreihen(db, schuldner)
+    if grund == "Mitglied gelöscht":
+        db.session.delete(schuldner)
+        db.session.commit()
+    senden()
+
+    assert Mail.query.one().status == "gesendet"
+    assert "attachment" not in brevo.call_args.kwargs["json"]
+    assert "QR-Code" not in brevo.call_args.kwargs["json"]["htmlContent"]
+
+
+def test_geschwaerzt_im_plus_bekommt_den_standardbetrag(app):
+    m = Mitglied(id=1, name="M", guthaben=500, blacklist=True)
+    assert werte_fuer(m, "N", "")["qr"] == {"mitglied_id": 1, "betrag": 2000}

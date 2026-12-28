@@ -6,6 +6,7 @@ Mailserver. Vor dem Senden wird die Mail als "laeuft" gespeichert: Bricht der
 Prozess ab, ist sie danach "unklar" und geht nicht noch einmal raus.
 """
 
+import base64
 import json
 import logging
 import re
@@ -29,6 +30,7 @@ from utils.brevo import (
 )
 from utils.einstellungen import einstellung
 from utils.smtp import smtp_senden
+from utils.ueberweisung import betrag_fuer, fuer_mail
 from utils.zeit import LOCAL_TZ, utcnow
 
 logger = logging.getLogger(__name__)
@@ -55,6 +57,15 @@ def einreihen(art, empfaenger, name, betreff, daten, erstellt_am=None):
         betreff=betreff,
         daten=json.dumps(daten, ensure_ascii=False),
     ))
+
+
+def werte_fuer(mitglied, nachricht, vorlage):
+    """Inhalt einer Mail an ein Mitglied. Im Minus oder geschwärzt kommt ein QR-Code zum Überweisen dazu."""
+    werte = {"nachricht": nachricht, "vorlage": vorlage, "guthaben": _eur(mitglied.guthaben)}
+    if mitglied.guthaben < 0 or mitglied.blacklist:
+        # Der Code selbst entsteht erst beim Senden, eine Buchung soll darauf nicht warten
+        werte["qr"] = {"mitglied_id": mitglied.id, "betrag": betrag_fuer(mitglied.guthaben)}
+    return werte
 
 
 # ---------------------------------------------------------------------------
@@ -94,9 +105,7 @@ def versand_einreihen(betreff, nachricht, alle_mitglieder, member_days, vorlage)
     for m in mitglieder:
         gutschrift, abbuchung = summen.get(m.id, (None, None))
         einreihen("aussendung", m.email, m.name, betreff, {
-            "nachricht": nachricht,
-            "vorlage": vorlage,
-            "guthaben": _eur(m.guthaben),
+            **werte_fuer(m, nachricht, vorlage),
             "verbrauch": verbrauch.get(m.id),
             "gutschrift": gutschrift,
             "abbuchung": abbuchung,
@@ -131,7 +140,7 @@ def vorlage_waehlen(vorlage):
 
 
 def single_mail(subject, recipient_mail, recipient_name, message, amount,
-                verbrauch=None, gutschrift=None, abbuchung=None, template=None):
+                verbrauch=None, gutschrift=None, abbuchung=None, template=None, qr_png=None, qr_text=None):
     """Sendet eine Mail über SMTP oder die Brevo-API. Fehler wie in brevo_senden."""
     if not versand_eingerichtet():
         raise NichtErreichbar("Kein Mailversand eingerichtet: SMTP_HOST oder BREVO_SECRET fehlt in der .env.")
@@ -146,7 +155,12 @@ def single_mail(subject, recipient_mail, recipient_name, message, amount,
         "verbrauch": Markup(verbrauch or ""),
         "gutschrift": gutschrift or "€ 0,00",
         "abbuchung": abbuchung or "€ 0,00",
+        "qr": "",
     }
+    if qr_png:
+        # Bilder im Text kennt die Brevo-API nicht, dort hängt der Code als Datei an
+        code = Markup('<img src="cid:qr" alt="QR-Code" width="240">') if config.SMTP_HOST else "Der QR-Code ist im Anhang."
+        params["qr"] = Markup("Überweise mit deiner Banking-App:<br>{}<br>{}").format(code, qr_text)
     try:
         art, ziel = vorlagen.zerlegen(vorlage_waehlen(template))
         html = vorlagen.rendern(ziel, params) if art == "jinja" else None
@@ -154,27 +168,32 @@ def single_mail(subject, recipient_mail, recipient_name, message, amount,
         raise MailAbgelehnt(f"Vorlage {template}: {e}") from e
 
     if config.SMTP_HOST:
-        smtp_senden(subject, recipient_mail, recipient_name, message, html)
-    elif html is not None:
-        brevo_senden(subject, recipient_mail, recipient_name, {"htmlContent": html})
-    else:
-        brevo_senden(subject, recipient_mail, recipient_name, {"templateId": ziel, "params": params})
+        smtp_senden(subject, recipient_mail, recipient_name, message, html, qr_png)
+        return
+    inhalt = {"htmlContent": html} if html is not None else {"templateId": ziel, "params": params}
+    if qr_png:
+        inhalt["attachment"] = [{"name": "ueberweisung.png", "content": base64.b64encode(qr_png).decode()}]
+    brevo_senden(subject, recipient_mail, recipient_name, inhalt)
 
 
 def _zustellen(mail):
     """Sendet eine Mail und trägt das Ergebnis ein. Gibt False zurück, wenn der Mailserver fehlt."""
     daten = json.loads(mail.daten)
     try:
+        qr = daten.get("qr")
+        qr_png, qr_text = fuer_mail(db.session.get(Mitglied, qr["mitglied_id"]), qr["betrag"]) if qr else (None, None)
         single_mail(
             subject=mail.betreff,
             recipient_mail=mail.empfaenger,
             recipient_name=mail.empfaenger_name,
             message=daten["nachricht"],
             amount=daten["guthaben"],
-            verbrauch=daten["verbrauch"],
-            gutschrift=daten["gutschrift"],
-            abbuchung=daten["abbuchung"],
+            verbrauch=daten.get("verbrauch"),
+            gutschrift=daten.get("gutschrift"),
+            abbuchung=daten.get("abbuchung"),
             template=daten["vorlage"],
+            qr_png=qr_png,
+            qr_text=qr_text,
         )
     except NichtErreichbar as e:
         mail.status, mail.fehler = "offen", str(e)
@@ -233,7 +252,6 @@ def _fehler_melden(mails):
         for adresse in einstellung("ADMIN_ADRESSEN"):
             einreihen("admin", adresse, "Admin", f"Aussendung fehlgeschlagen: {mail.betreff}", {
                 "nachricht": nachricht, "vorlage": "jinja:standard.html", "guthaben": None,
-                "verbrauch": None, "gutschrift": None, "abbuchung": None,
             }, erstellt_am=jetzt)
     db.session.commit()
 
