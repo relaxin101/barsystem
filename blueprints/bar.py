@@ -153,7 +153,7 @@ def buchen():
             return redirect(url_for("bar.bar_interface"))
 
         mitglied = Mitglied.query.get(mitglied_id)
-        if not mitglied:
+        if not mitglied or not mitglied.aktiv:
             flash("Mitglied nicht gefunden!", "error")
             return redirect(url_for("bar.bar_interface"))
 
@@ -225,6 +225,12 @@ def buchen():
             "message": "Mitglied nicht gefunden."
         }), 404
 
+    # Die Seite kann noch offen sein, während ein Admin deaktiviert
+    if not mitglied.aktiv:
+        message = f"{mitglied.name} ist nicht mehr aktiv, nichts gebucht."
+        flash(message, "error")
+        return jsonify({"success": False, "message": message}), 400
+
     try:
 
         gesamte_buchungen = []
@@ -253,6 +259,11 @@ def buchen():
                     "success": False,
                     "message": f"Artikel {artikel_id} nicht gefunden."
                 }), 404
+
+            if not artikel.aktiv:
+                message = f"{artikel.name} ist nicht mehr verfügbar, nichts gebucht."
+                flash(message, "error")
+                return jsonify({"success": False, "message": message}), 400
 
             preis = artikel.preis * menge
             gesamtpreis -= preis
