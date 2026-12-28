@@ -11,10 +11,23 @@ import logging
 import re
 from datetime import timedelta
 
+from markupsafe import Markup, escape
 from sqlalchemy import case, func, select
 
+import config
 from models import db, Buchung, Mail, Mitglied
-from utils.brevo import MailAbgelehnt, NichtErreichbar, _eur, _get_summen, _get_verbrauch, single_mail
+from utils import vorlagen
+from utils.brevo import (
+    MailAbgelehnt,
+    NichtErreichbar,
+    SpaeterNochmal,
+    _eur,
+    _get_summen,
+    _get_verbrauch,
+    brevo_senden,
+)
+from utils.einstellungen import einstellung
+from utils.smtp import smtp_senden
 from utils.zeit import utcnow
 
 logger = logging.getLogger(__name__)
@@ -65,6 +78,7 @@ def anzahl_mit_adresse(alle_mitglieder, member_days):
 def versand_einreihen(betreff, nachricht, alle_mitglieder, member_days, vorlage):
     """Reiht eine Mail je Empfänger ein. Der Aufrufer committet."""
     mitglieder = empfaenger_abfrage(alle_mitglieder, member_days).order_by(Mitglied.name).all()
+    vorlage = vorlage_waehlen(vorlage)
     verbrauch, summen = {}, {}
     if not alle_mitglieder and member_days:
         ids = [m.id for m in mitglieder]
@@ -84,11 +98,17 @@ def versand_einreihen(betreff, nachricht, alle_mitglieder, member_days, vorlage)
         }, erstellt_am=jetzt)
 
 
+def vorlage_von(aussendung):
+    if aussendung.mail_vorlage:
+        return f"jinja:{aussendung.mail_vorlage}"
+    return f"brevo:{aussendung.brevo_template}" if aussendung.brevo_template else ""
+
+
 def aussendung_einreihen(aussendung):
     """Reiht eine gespeicherte Aussendung ein. Der Aufrufer committet."""
     versand_einreihen(
         aussendung.subject, aussendung.message, aussendung.alle_mitglieder,
-        aussendung.member_days, aussendung.brevo_template,
+        aussendung.member_days, vorlage_von(aussendung),
     )
     aussendung.last_run = utcnow()
 
@@ -96,6 +116,45 @@ def aussendung_einreihen(aussendung):
 # ---------------------------------------------------------------------------
 # Versand
 # ---------------------------------------------------------------------------
+
+def vorlage_waehlen(vorlage):
+    """Die Vorlage, die wirklich verwendet wird. Brevo-Vorlagen gibt es nur über die Brevo-API."""
+    vorlage = vorlage or einstellung("BREVO_TEMPLATE")
+    if config.SMTP_HOST and vorlage.startswith("brevo:"):
+        return "jinja:standard.html"
+    return vorlage
+
+
+def single_mail(subject, recipient_mail, recipient_name, message, amount,
+                verbrauch=None, gutschrift=None, abbuchung=None, template=None):
+    """Sendet eine Mail über SMTP oder die Brevo-API. Fehler wie in brevo_senden."""
+    if not config.SMTP_HOST and not config.BREVO_SECRET:
+        raise NichtErreichbar("Kein Mailversand eingerichtet: SMTP_HOST oder BREVO_SECRET fehlt in der .env.")
+
+    # Markup ist unser eigenes HTML. In Jinja-Vorlagen wird alles andere automatisch
+    # escaped, Brevo macht das ebenso, außer die Vorlage verwendet |safe.
+    params = {
+        "title": subject,
+        "name": recipient_name,
+        "amount": amount,
+        "message": Markup(str(escape(message)).replace("\n", "<br>")),
+        "verbrauch": Markup(verbrauch or ""),
+        "gutschrift": gutschrift or "€ 0,00",
+        "abbuchung": abbuchung or "€ 0,00",
+    }
+    try:
+        art, ziel = vorlagen.zerlegen(vorlage_waehlen(template))
+        html = vorlagen.rendern(ziel, params) if art == "jinja" else None
+    except Exception as e:  # Datei fehlt oder Fehler in der Vorlage: es ging sicher nichts raus
+        raise MailAbgelehnt(f"Vorlage {template}: {e}") from e
+
+    if config.SMTP_HOST:
+        smtp_senden(subject, recipient_mail, recipient_name, message, html)
+    elif html is not None:
+        brevo_senden(subject, recipient_mail, recipient_name, {"htmlContent": html})
+    else:
+        brevo_senden(subject, recipient_mail, recipient_name, {"templateId": ziel, "params": params})
+
 
 def _zustellen(mail):
     """Sendet eine Mail und trägt das Ergebnis ein. Gibt False zurück, wenn der Mailserver fehlt."""
@@ -115,6 +174,8 @@ def _zustellen(mail):
     except NichtErreichbar as e:
         mail.status, mail.fehler = "offen", str(e)
         return False
+    except SpaeterNochmal as e:
+        mail.status, mail.fehler = "offen", str(e)
     except MailAbgelehnt as e:
         mail.status, mail.fehler = "fehler", str(e)
     except Exception as e:
@@ -142,10 +203,12 @@ def _aufraeumen():
 def senden():
     """Sendet die offenen Mails."""
     _aufraeumen()
-    # Benachrichtigungen warten nicht hinter einer großen Aussendung
+    limit = einstellung("SMTP_MAILS_PRO_MINUTE") if config.SMTP_HOST else MAX_PRO_LAUF
+    # Zuerst, was noch keinen Fehlversuch hat: Vorerst abgelehnte Mails halten sonst alle auf.
+    # Benachrichtigungen warten nicht hinter einer großen Aussendung.
     ids = db.session.scalars(
         select(Mail.id).where(Mail.status == "offen")
-        .order_by(Mail.art == "aussendung", Mail.id).limit(MAX_PRO_LAUF)
+        .order_by(Mail.fehler.isnot(None), Mail.art == "aussendung", Mail.id).limit(limit)
     ).all()
     for mail_id in ids:
         # Nur weiter, wenn die Mail noch offen ist, und das vor dem Senden speichern
@@ -167,11 +230,11 @@ def senden():
 # ---------------------------------------------------------------------------
 
 def protokoll(limit=100):
-    """Die letzten Versände, je eine Zeile mit den Anzahlen."""
+    """Die letzten Versände, je eine Zeile mit den Anzahlen, und {id: Vorlage}."""
     def anzahl(*status):
         return func.sum(case((Mail.status.in_(status), 1), else_=0))
 
-    return db.session.execute(
+    versaende = db.session.execute(
         select(
             func.min(Mail.id).label("id"), Mail.art, Mail.erstellt_am, Mail.betreff,
             func.count().label("empfaenger"),
@@ -184,6 +247,8 @@ def protokoll(limit=100):
         .order_by(func.min(Mail.id).desc())
         .limit(limit)
     ).all()
+    erste = Mail.query.filter(Mail.id.in_([v.id for v in versaende]), Mail.daten.isnot(None))
+    return versaende, {m.id: vorlagen.bezeichnung(json.loads(m.daten)["vorlage"]) for m in erste}
 
 
 def versand_von(mail):

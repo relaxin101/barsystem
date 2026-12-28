@@ -6,12 +6,12 @@ from unittest.mock import patch
 import pytest
 
 from models import Artikel, Buchung, Mail, Mitglied
-from utils.brevo import MailAbgelehnt, NichtErreichbar
+from utils.brevo import MailAbgelehnt, NichtErreichbar, SpaeterNochmal
 from utils.mails import einreihen, empfaenger_abfrage, protokoll, senden, versand_einreihen
 from utils.zeit import utcnow
 
 DATEN = {
-    "nachricht": "Hallo", "vorlage": 7, "guthaben": "€ 1,00",
+    "nachricht": "Hallo", "vorlage": "brevo:7", "guthaben": "€ 1,00",
     "verbrauch": None, "gutschrift": None, "abbuchung": None,
 }
 
@@ -34,7 +34,7 @@ def test_gesendete_mail_geht_nur_einmal_raus(db):
 
     single.assert_called_once()
     assert single.call_args.kwargs["recipient_mail"] == "a@example.com"
-    assert single.call_args.kwargs["template"] == 7
+    assert single.call_args.kwargs["template"] == "brevo:7"
     assert mail.status == "gesendet"
     assert mail.gesendet_am is not None
 
@@ -68,6 +68,17 @@ def test_ohne_verbindung_bleibt_alles_offen(db):
     with patch("utils.mails.single_mail"):
         senden()
     assert [erste.status, erste.fehler] == ["gesendet", None]
+
+
+def test_vorerst_abgelehnte_mail_haelt_die_anderen_nicht_auf(db, monkeypatch):
+    monkeypatch.setattr("utils.mails.MAX_PRO_LAUF", 1)
+    erste, zweite = _mail(db), _mail(db)
+    with patch("utils.mails.single_mail", side_effect=[SpaeterNochmal("451"), None, None]):
+        senden()
+        senden()
+        assert [erste.status, zweite.status] == ["offen", "gesendet"]
+        senden()
+    assert erste.status == "gesendet"
 
 
 def test_status_ist_vor_dem_senden_gespeichert(db):
@@ -176,7 +187,7 @@ def test_protokoll_zaehlt_je_versand(auth_client, db):
         mail.status = status
     db.session.commit()
 
-    zweite, erste = protokoll()
+    (zweite, erste), _ = protokoll()
     assert zweite.betreff == "Zweite"
     assert (erste.empfaenger, erste.gesendet, erste.fehler, erste.offen, erste.ohne_adresse) == (5, 1, 2, 1, 1)
 

@@ -13,6 +13,7 @@ from utils.einstellungen import (
     zuruecksetzen,
 )
 from utils.version import get_version
+from utils.vorlagen import bezeichnung
 
 einstellungen_bp = Blueprint("einstellungen", __name__, url_prefix="/einstellungen")
 
@@ -36,6 +37,7 @@ def _seite(eingaben=None, fehler=None, status=200):
         "admin/einstellungen.html",
         gruppen=gruppen,
         fehler=fehler or {},
+        vorlage_bezeichnung=bezeichnung,
         env_status=env_status() if current_user.is_superuser else None,
         version=get_version(),
     ), status

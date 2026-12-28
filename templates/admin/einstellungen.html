@@ -24,6 +24,12 @@
               <span class="badge {{ 'bg-warning text-dark' if feld.quelle == 'geändert' else 'bg-secondary' }}">{{ feld.quelle }}</span>
             </label>
             <div class="d-flex gap-2">
+              {% if d.typ == 'vorlage' %}
+              <select class="form-select w-auto flex-grow-1 {{ 'is-invalid' if fehler.get(d.key) }}" data-vorlagen
+                      id="{{ d.key }}" name="{{ d.key }}" data-gespeichert="{{ feld.gespeichert }}">
+                <option value="{{ feld.wert }}">{{ vorlage_bezeichnung(feld.wert) }}</option>
+              </select>
+              {% else %}
               <input
                 type="{{ 'number' if d.typ == 'zahl' else 'text' }}"
                 class="form-control mb-0 w-auto flex-grow-1 {{ 'is-invalid' if fehler.get(d.key) }} {{ 'font-monospace' if d.typ == 'regex' }}"
@@ -34,6 +40,7 @@
                 {% if d.minimum is not none %}min="{{ d.minimum }}"{% endif %}
                 {% if d.maximum is not none %}max="{{ d.maximum }}"{% endif %}
               >
+              {% endif %}
               {% if feld.quelle == 'geändert' %}
               {# Gehört zu eigenem Formular: hier drin wäre es der Standard-Button für die Enter-Taste #}
               <button type="submit" class="btn btn-outline-secondary" form="reset-{{ d.key }}">Zurücksetzen</button>
@@ -82,7 +89,7 @@
 
 <style>
   /* !important: die globalen input-Regeln aus style.css sind spezifischer */
-  .einstellungen-abschnitt input.ungespeichert {
+  .einstellungen-abschnitt .ungespeichert {
     border-color: var(--bs-warning) !important;
     background-color: #fff8e1 !important;
   }
@@ -90,6 +97,7 @@
 {% endblock %}
 
 {% block scripts %}
+<script src="{{ url_for('static', filename='js/vorlagen.js') }}"></script>
 <script>
   (function () {
     const abschnitte = document.querySelectorAll(".einstellungen-abschnitt");
@@ -97,7 +105,7 @@
 
     function pruefeAbschnitt(form) {
       let geaendert = false;
-      form.querySelectorAll("input[data-gespeichert]").forEach((input) => {
+      form.querySelectorAll("[data-gespeichert]").forEach((input) => {
         const anders = input.value !== input.dataset.gespeichert;
         input.classList.toggle("ungespeichert", anders);
         geaendert = geaendert || anders;

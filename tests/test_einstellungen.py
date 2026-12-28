@@ -60,7 +60,7 @@ class TestLookup:
     def test_empty_env_number_uses_default(self, app, monkeypatch):
         """.env.example ships BREVO_TEMPLATE= with no value."""
         monkeypatch.setenv("BREVO_TEMPLATE", "")
-        assert einstellung("BREVO_TEMPLATE") == 0
+        assert einstellung("BREVO_TEMPLATE") == "jinja:standard.html"
 
     @pytest.mark.parametrize("wert,cent", [("-50.0", -5000), ("-50.1", -5010), ("0", 0), ("", None)])
     def test_euro_returns_cents(self, app, monkeypatch, wert, cent):
@@ -184,7 +184,7 @@ class TestSeite:
     def test_unchanged_values_stay_at_their_source(self, superuser_client):
         """Saving the form as shown must not freeze .env values into the DB."""
         html = superuser_client.get(self.URL).get_data(as_text=True)
-        form = dict(re.findall(r'name="([A-Z_]+)"\s+value="([^"]*)"', html))
+        form = dict(re.findall(r'name="([A-Z_]+)"[^>]*?(?:>\s*<option)?\s+value="([^"]*)"', html))
         assert len(form) == len(DEFINITIONEN)
         superuser_client.post(self.URL, data=form)
         assert Einstellung.query.count() == 0
@@ -234,10 +234,12 @@ class TestWirkung:
         db.session.commit()
         assert "Erst zahlen!" in client.get(f"/bar/buchen?mitglied_id={mitglied.id}").get_data(as_text=True)
 
-    def test_brevo_sender(self, app):
+    def test_brevo_sender(self, app, monkeypatch):
         from unittest.mock import patch
 
-        from utils.brevo import single_mail
+        from utils.mails import single_mail
+
+        monkeypatch.setattr("config.BREVO_SECRET", "test")
 
         speichern({"BREVO_SENDER_NAME": "Kassa"}, "tester")
         with patch("utils.brevo.requests.post") as post:

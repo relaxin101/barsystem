@@ -81,7 +81,14 @@ MINDEST_GUTHABEN = _parse_mindest_guthaben()
 APP_TIMEZONE = os.environ.get("APP_TIMEZONE", "Europe/Vienna")
 
 
-BREVO_SECRET = os.environ.get("BREVO_SECRET")
+# strip: Mit Leerzeichen oder Zeilenumbruch stünde der Schlüssel in der Fehlermeldung von requests
+BREVO_SECRET = (os.environ.get("BREVO_SECRET") or "").strip()
+
+# Ist SMTP_HOST gesetzt, gehen alle Mails über SMTP statt über die Brevo-API
+SMTP_HOST = os.environ.get("SMTP_HOST")
+SMTP_PORT = int(os.environ.get("SMTP_PORT") or 587)
+SMTP_USER = os.environ.get("SMTP_USER")
+SMTP_PASSWORD = os.environ.get("SMTP_PASSWORD")
 
 IMAP_HOST = os.environ.get("IMAP_HOST")
 IMAP_PORT = int(os.environ.get("IMAP_PORT", 993))

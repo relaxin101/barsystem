@@ -8,7 +8,7 @@
     <a href="{{ url_for('admin.aussendungen.index') }}" class="btn btn-secondary">&larr; Zurück</a>
   </div>
 
-  <p class="text-muted">{{ arten[mail.art] }}, ausgelöst am {{ mail.erstellt_am|local_time }}</p>
+  <p class="text-muted">{{ arten[mail.art] }}, ausgelöst am {{ mail.erstellt_am|local_time }}{% if vorlage %}, Vorlage: {{ vorlage }}{% endif %}</p>
 
   <div class="card mb-4">
     <div class="card-header"><strong>Text</strong></div>

@@ -8,13 +8,19 @@ from markupsafe import escape
 from sqlalchemy import func, case
 from urllib3.exceptions import ConnectTimeoutError, NewConnectionError
 
-from config import BREVO_SECRET
+import config
 from models import db, Buchung, Artikel
 from utils.einstellungen import einstellung
+
+BREVO_API = "https://api.brevo.com/v3/smtp"
 
 
 class NichtErreichbar(Exception):
     """Die Mail ist sicher nicht angekommen, ein spaeterer Versuch ist erlaubt."""
+
+
+class SpaeterNochmal(Exception):
+    """Nur diese Mail wurde vorerst abgelehnt, die naechsten koennen trotzdem gehen."""
 
 
 class MailAbgelehnt(Exception):
@@ -23,13 +29,6 @@ class MailAbgelehnt(Exception):
 
 def _eur(cents):
     return f"€ {cents / 100:.2f}".replace(".", ",")
-
-
-def _resolve_template(template_override=None):
-    """Gibt die Template-ID zurueck - Ueberschreibung hat Vorrang."""
-    if template_override is not None:
-        return int(template_override)
-    return einstellung("BREVO_TEMPLATE")
 
 
 def _get_verbrauch(mitglied_ids, since):
@@ -121,47 +120,47 @@ def _nie_angekommen(fehler):
     return isinstance(ursache, (NewConnectionError, ConnectTimeoutError))
 
 
-def single_mail(subject, recipient_mail, recipient_name, message, amount,
-                verbrauch=None, gutschrift=None, abbuchung=None, template=None):
-    """Sendet eine einzelne E-Mail via Brevo.
+def brevo_senden(betreff, adresse, name, inhalt):
+    """Sendet eine E-Mail ueber die Brevo-API. inhalt: templateId mit params oder htmlContent.
 
     Wirft NichtErreichbar oder MailAbgelehnt. Bei jeder anderen Exception ist
     unklar, ob die Mail angekommen ist.
     """
-    inhalt = {
-        "sender": {
-            "email": einstellung("BREVO_SENDER_MAIL"),
-            "name": einstellung("BREVO_SENDER_NAME"),
-        },
-        "subject": subject,
-        "templateId": _resolve_template(template),
-        "params": {
-            "title": subject,
-            "name": recipient_name,
-            "amount": amount,
-            # Unser eigenes HTML, die Vorlage muss es mit |safe einsetzen. Deshalb hier
-            # escapen. Alle anderen Parameter escapet Brevo selbst.
-            "message": str(escape(message)).replace("\n", "<br>"),
-            "verbrauch": verbrauch or "",
-            "gutschrift": gutschrift or "€ 0,00",
-            "abbuchung": abbuchung or "€ 0,00",
-        },
-        "to": [{"email": recipient_mail, "name": recipient_name}],
-    }
     try:
         response = requests.post(
-            url="https://api.brevo.com/v3/smtp/email",
+            url=f"{BREVO_API}/email",
             timeout=10,
-            headers={"api-key": BREVO_SECRET},
-            json=inhalt,
+            headers={"api-key": config.BREVO_SECRET},
+            json={
+                "sender": {
+                    "email": einstellung("BREVO_SENDER_MAIL"),
+                    "name": einstellung("BREVO_SENDER_NAME"),
+                },
+                "subject": betreff,
+                "to": [{"email": adresse, "name": name}],
+                **inhalt,
+            },
         )
     except requests.ConnectionError as e:
         if _nie_angekommen(e):
             raise NichtErreichbar("Brevo ist nicht erreichbar.") from e
         raise
 
-    if response.status_code == 429:
-        raise NichtErreichbar("Brevo: zu viele Anfragen.")
+    # Schluessel, Guthaben oder Limit: betrifft alle Mails, nicht nur diese
+    if response.status_code in (401, 402, 403, 429):
+        raise NichtErreichbar(f"Brevo {response.status_code}: {response.text[:300]}")
     if 400 <= response.status_code < 500:
         raise MailAbgelehnt(f"Brevo {response.status_code}: {response.text[:300]}")
     response.raise_for_status()
+
+
+def brevo_vorlagen():
+    """Gibt [(ID, Name)] aller aktiven Vorlagen bei Brevo zurueck."""
+    response = requests.get(
+        url=f"{BREVO_API}/templates",
+        params={"templateStatus": "true", "limit": 1000},
+        timeout=5,
+        headers={"api-key": config.BREVO_SECRET},
+    )
+    response.raise_for_status()
+    return [(v["id"], v["name"]) for v in response.json().get("templates", [])]

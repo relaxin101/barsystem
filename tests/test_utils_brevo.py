@@ -14,9 +14,14 @@ from utils.brevo import (
     _eur,
     _get_summen,
     _get_verbrauch,
-    _resolve_template,
-    single_mail,
 )
+from utils.mails import single_mail
+
+
+@pytest.fixture(autouse=True)
+def brevo(monkeypatch):
+    monkeypatch.setattr("config.BREVO_SECRET", "test")
+    monkeypatch.setattr("config.SMTP_HOST", None)
 
 
 # ---------------------------------------------------------------------------
@@ -28,14 +33,6 @@ def test_eur_formats_correctly():
     assert _eur(100) == "€ 1,00"
     assert _eur(1234) == "€ 12,34"
     assert _eur(-50) == "€ -0,50"
-
-
-def test_resolve_template_uses_override():
-    assert _resolve_template(99) == 99
-
-
-def test_resolve_template_falls_back_to_global(app):
-    assert _resolve_template(None) == 0
 
 
 # ---------------------------------------------------------------------------
@@ -111,8 +108,9 @@ def test_single_mail_calls_brevo_api(app):
 
 def test_nachricht_wird_escaped_zeilenumbruch_bleibt(app):
     with patch("utils.brevo.requests.post", return_value=_antwort(201)) as post:
-        single_mail("S", "a@example.com", "A", "Bier <groß>\n& mehr", "€ 0,00")
+        single_mail("S", "a@example.com", "A", "Bier <groß>\n& mehr", "€ 0,00", template="brevo:3")
 
+    assert post.call_args.kwargs["json"]["templateId"] == 3
     assert post.call_args.kwargs["json"]["params"]["message"] == "Bier &lt;groß&gt;<br>&amp; mehr"
 
 
@@ -125,7 +123,8 @@ def _antwort(status, text=""):
 
 @pytest.mark.parametrize("ergebnis, erwartet", [
     (_antwort(400, "ungültige Adresse"), MailAbgelehnt),
-    (_antwort(401), MailAbgelehnt),
+    # falscher Schlüssel, betrifft alle Mails
+    (_antwort(401), NichtErreichbar),
     # sicher nicht angenommen, später nochmal
     (_antwort(429), NichtErreichbar),
     (requests.ConnectionError(MaxRetryError(None, "/", NewConnectionError(None, "kein Netz"))), NichtErreichbar),

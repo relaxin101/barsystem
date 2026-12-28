@@ -1,12 +1,22 @@
 import json
 
+import requests
 from flask import Blueprint, current_app, render_template, request, jsonify
 from flask_login import login_required
 
+import config
 from models import db, Aussendung, Mail
-from utils.brevo import single_mail
-from utils.einstellungen import einstellung
-from utils.mails import anzahl_mit_adresse, aussendung_einreihen, protokoll, versand_einreihen, versand_von
+from utils import vorlagen
+from utils.brevo import brevo_vorlagen
+from utils.mails import (
+    anzahl_mit_adresse,
+    aussendung_einreihen,
+    protokoll,
+    single_mail,
+    versand_einreihen,
+    versand_von,
+    vorlage_von,
+)
 from utils.rhythmus import (
     MAX_TAGE,
     WOCHENTAGE,
@@ -48,12 +58,13 @@ def _formularwert(zeitpunkt):
 @login_required
 def index():
     alle = Aussendung.query.order_by(Aussendung.id.desc()).all()
+    versaende, verwendete_vorlagen = protokoll()
     return render_template(
         "admin/aussendungen.html",
         aussendungen=alle,
-        protokoll=protokoll(),
+        protokoll=versaende,
+        verwendete_vorlagen=verwendete_vorlagen,
         arten=ARTEN,
-        brevo_template_default=einstellung("BREVO_TEMPLATE"),
         rhythmus_text=rhythmus_text,
         wochentage=WOCHENTAGE,
         max_tage=MAX_TAGE,
@@ -66,14 +77,40 @@ def index():
 @login_required
 def versand_details(mail_id):
     mail = Mail.query.get_or_404(mail_id)
+    daten = json.loads(mail.daten) if mail.daten else {}
     return render_template(
         "admin/versand.html",
         mail=mail,
-        nachricht=json.loads(mail.daten)["nachricht"] if mail.daten else None,
+        nachricht=daten.get("nachricht"),
+        vorlage=vorlagen.bezeichnung(daten.get("vorlage")),
         mails=versand_von(mail),
         arten=ARTEN,
         status=STATUS,
     )
+
+
+# Auswahl für static/js/vorlagen.js
+@aussendungen_bp.route("/vorlagen", methods=["GET"])
+@login_required
+def vorlagen_liste():
+    def eintrag(wert, name):
+        return {"wert": wert, "name": name}
+
+    gruppen = {"Jinja (static/mail)": [
+        eintrag(f"jinja:{datei}", f"[Jinja] {datei}") for datei in vorlagen.jinja_dateien()
+    ]}
+    hinweis = None
+    if config.SMTP_HOST:
+        hinweis = "Brevo-Vorlagen gibt es bei SMTP nicht."
+    elif config.BREVO_SECRET:
+        try:
+            gruppen["Brevo"] = [
+                eintrag(f"brevo:{id}", f"[Brevo] {name} (ID {id})") for id, name in brevo_vorlagen()
+            ]
+        except (requests.RequestException, ValueError) as e:
+            current_app.logger.warning("Brevo-Vorlagen nicht geladen: %s", e)
+            hinweis = "Brevo-Vorlagen konnten nicht geladen werden."
+    return jsonify({"gruppen": gruppen, "hinweis": hinweis})
 
 
 # Sofortversand (Formular)
@@ -86,9 +123,7 @@ def send_aussendung():
     days = int(data.get("days") or 7)
     alle_mitglieder = bool(data.get("alle_mitglieder", False))
     test_receiver = (data.get("test_receiver") or "").strip()
-    brevo_tpl = data.get("brevo_template") or None
-    if brevo_tpl:
-        brevo_tpl = int(brevo_tpl)
+    vorlage = data.get("vorlage") or ""
 
     if not subject or not message:
         return jsonify({"success": False, "message": "Betreff und Nachricht sind erforderlich."})
@@ -101,7 +136,7 @@ def send_aussendung():
                 recipient_name="Test User",
                 message=message,
                 amount="0.00 EUR",
-                template=brevo_tpl,
+                template=vorlage,
             )
         except Exception as e:
             current_app.logger.warning("Test-Email fehlgeschlagen: %s", e)
@@ -112,7 +147,7 @@ def send_aussendung():
     if not anzahl:
         return jsonify({"success": False, "message": "Keine Mitglieder mit E-Mail-Adresse gefunden."})
 
-    versand_einreihen(subject, message, alle_mitglieder, days, brevo_tpl)
+    versand_einreihen(subject, message, alle_mitglieder, days, vorlage)
     db.session.commit()
     return jsonify({"success": True, "message": f"Versand an {anzahl} Mitglieder gestartet."})
 
@@ -137,6 +172,11 @@ def _formular_uebernehmen(a, data):
     if next_run <= utcnow():
         return "Der nächste Versand muss in der Zukunft liegen."
 
+    try:
+        vorlage_art, vorlage = vorlagen.zerlegen(data.get("vorlage"))
+    except ValueError as e:
+        return str(e)
+
     a.subject = subject
     a.message = message
     a.frequenz = frequenz
@@ -149,8 +189,8 @@ def _formular_uebernehmen(a, data):
         days = interval
     a.member_days = days
 
-    brevo_tpl = data.get("brevo_template") or None
-    a.brevo_template = int(brevo_tpl) if brevo_tpl else None
+    a.mail_vorlage = vorlage if vorlage_art == "jinja" else None
+    a.brevo_template = vorlage if vorlage_art == "brevo" else None
     return None
 
 
@@ -249,7 +289,7 @@ def get_aussendung(id):
             "next_run": _formularwert(a.next_run),
             "member_days": a.member_days,
             "alle_mitglieder": a.alle_mitglieder,
-            "brevo_template": a.brevo_template,
+            "vorlage": vorlage_von(a),
             "aktiv": a.aktiv,
         },
     })

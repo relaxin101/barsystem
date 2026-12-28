@@ -6,7 +6,7 @@ Standardwert. Bestehende Standorte laufen also ohne Zutun aus ihrer .env weiter.
 Gelesen wird pro Request bzw. Scheduler-Lauf frisch aus der Datenbank. app.config
 ginge nicht: jeder der Gunicorn-Worker hat seine eigene Kopie.
 
-Zugangsdaten (BREVO_SECRET, IMAP_*) sind bewusst nicht hier, sie landen sonst in
+Zugangsdaten (BREVO_SECRET, SMTP_*, IMAP_*) sind bewusst nicht hier, sie landen sonst in
 jedem Datenbank-Backup. Siehe ENV_ONLY.
 """
 
@@ -18,6 +18,7 @@ from flask import g
 from sqlalchemy import select
 
 from models import db, Einstellung
+from utils import vorlagen
 from utils.zeit import utcnow
 
 
@@ -26,7 +27,7 @@ class Definition:
     key: str
     label: str
     gruppe: str
-    typ: str = "text"  # text, zahl, euro, regex
+    typ: str = "text"  # text, zahl, euro, regex, vorlage
     standard: object = None
     superuser: bool = False
     minimum: int = None
@@ -59,9 +60,17 @@ DEFINITIONEN = {d.key: d for d in (
         standard=12, minimum=1, maximum=87600,
     ),
 
-    Definition("BREVO_SENDER_MAIL", "Absender-Adresse", GRUPPE_AUSSENDUNGEN, superuser=True, hilfe="Muss bei Brevo freigeschaltet sein."),
+    Definition("BREVO_SENDER_MAIL", "Absender-Adresse", GRUPPE_AUSSENDUNGEN, superuser=True, hilfe="Bei Brevo muss sie freigeschaltet sein, bei SMTP zum Login passen."),
     Definition("BREVO_SENDER_NAME", "Absender-Name", GRUPPE_AUSSENDUNGEN, superuser=True),
-    Definition("BREVO_TEMPLATE", "Standard-Template (ID)", GRUPPE_AUSSENDUNGEN, typ="zahl", standard=0, superuser=True, minimum=0),
+    Definition(
+        "BREVO_TEMPLATE", "Standard-Vorlage", GRUPPE_AUSSENDUNGEN, typ="vorlage", standard="jinja:standard.html",
+        superuser=True, hilfe="Gilt für Aussendungen ohne eigene Vorlage.",
+    ),
+    Definition(
+        "SMTP_MAILS_PRO_MINUTE", "SMTP: Mails pro Minute", GRUPPE_AUSSENDUNGEN, typ="zahl", standard=5,
+        superuser=True, minimum=1, maximum=100,
+        hilfe="Viele Mailserver sperren bei zu vielen Mails. Gilt nicht für die Brevo-API.",
+    ),
 
     Definition(
         "AUTO_SENDER", "Absender der Bank", GRUPPE_AUTO, superuser=True,
@@ -94,6 +103,10 @@ ENV_ONLY = {
     "DATABASE_USERNAME": False,
     "DATABASE_PASSWORD": True,
     "BREVO_SECRET": True,
+    "SMTP_HOST": False,
+    "SMTP_PORT": False,
+    "SMTP_USER": False,
+    "SMTP_PASSWORD": True,
     "IMAP_HOST": False,
     "IMAP_PORT": False,
     "IMAP_USER": False,
@@ -111,14 +124,17 @@ def _db_werte():
 
 def rohwert(key):
     """Aktueller Wert als Text, so wie er im Formular steht."""
+    standard = DEFINITIONEN[key].standard
     werte = _db_werte()
     if key in werte:
-        return werte[key] or ""  # das Excel-Backup macht aus "" None
-    wert = os.environ.get(key)
-    if wert is not None:
-        return wert
-    standard = DEFINITIONEN[key].standard
-    return "" if standard is None else str(standard)
+        wert = werte[key] or ""  # das Excel-Backup macht aus "" None
+    else:
+        wert = os.environ.get(key)
+    if DEFINITIONEN[key].typ == "vorlage" and (wert or "").isdigit():
+        wert = f"brevo:{int(wert)}" if int(wert) else ""  # bis v2.3 stand hier nur die Brevo-ID
+    if wert is None or (DEFINITIONEN[key].typ == "vorlage" and not wert):
+        return "" if standard is None else str(standard)
+    return wert
 
 
 def einstellung(key):
@@ -155,6 +171,11 @@ def _fehler_im_wert(definition, wert):
             return "Bitte einen Betrag eingeben, z. B. -50."
         if not abs(betrag) <= MAX_EURO:  # so herum fällt auch nan durch
             return f"Der Betrag muss zwischen -{MAX_EURO} und {MAX_EURO} liegen."
+    elif definition.typ == "vorlage":
+        try:
+            vorlagen.zerlegen(wert)
+        except ValueError as e:
+            return str(e)
     elif definition.typ == "regex":
         try:
             re.compile(wert)

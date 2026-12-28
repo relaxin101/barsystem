@@ -60,6 +60,8 @@ services:
       # `docker compose exec app flask backup` writes here; bind-mounted so
       # host cron and the NAS mirror script can reach the files directly.
       - ./backups:/app/backups
+      # Eigene Mail-Vorlagen: neue Dateien gelten sofort, ohne neuen Build
+      - ./static/mail:/app/static/mail:ro
 
 volumes:
   postgres_data:

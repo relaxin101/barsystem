@@ -1,0 +1,18 @@
+{# Standard für alle Mails. Eigene Vorlagen als neue Datei in diesen Ordner legen.
+   Werte: params.title, name, amount, message, verbrauch, gutschrift, abbuchung.
+   Der Ordner ist ohne Anmeldung abrufbar, also keine Zugangsdaten hineinschreiben. #}
+<!DOCTYPE html>
+<html lang="de">
+<body style="margin:0;padding:24px;background:#f4f4f4;font-family:Arial,sans-serif;font-size:16px;color:#222;">
+  <div style="max-width:600px;margin:0 auto;padding:24px;background:#fff;">
+    <h1 style="margin-top:0;font-size:22px;">{{ params.title }}</h1>
+    <p>Hallo {{ params.name }},</p>
+    <p>{{ params.message }}</p>
+    <p>Dein aktuelles Guthaben: <strong>{{ params.amount }}</strong></p>
+    {% if params.verbrauch %}
+    <p>Eingezahlt: {{ params.gutschrift }}<br>Verbraucht: {{ params.abbuchung }}</p>
+    {{ params.verbrauch }}
+    {% endif %}
+  </div>
+</body>
+</html>

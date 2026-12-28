@@ -49,12 +49,12 @@
           <small class="text-muted">Danach geht es im Rhythmus weiter.</small>
         </div>
 
-        <!-- Brevo Template -->
+        <!-- Vorlage -->
         <div class="col-md-6">
-          <label class="form-label">Brevo Template #</label>
-          <input type="number" id="f-brevo-template" class="form-control"
-                 placeholder="{{ brevo_template_default }} (Standard)">
-          <small class="text-muted">Leer = Standard aus .env</small>
+          <label class="form-label" for="f-vorlage">Vorlage</label>
+          <select id="f-vorlage" class="form-select" data-vorlagen data-standard="Standard aus den Einstellungen">
+            <option value="">Standard aus den Einstellungen</option>
+          </select>
         </div>
 
         <!-- Nachricht -->
@@ -164,7 +164,7 @@
   <div class="card">
     {% call tabelle(
       "protokoll-tabelle",
-      ["Ausgelöst", "Art", "Betreff", "Empfänger", "Gesendet", "Wartet", "Fehler", "Ohne Adresse"],
+      ["Ausgelöst", "Art", "Betreff", "Vorlage", "Empfänger", "Gesendet", "Wartet", "Fehler", "Ohne Adresse"],
       suche="Protokoll durchsuchen...", hoehe="60vh", leer="Noch nichts verschickt."
     ) %}
           {% for v in protokoll %}
@@ -172,6 +172,7 @@
             <td data-wert="{{ v.erstellt_am.isoformat() }}">{{ v.erstellt_am|local_time }}</td>
             <td>{{ arten[v.art] }}</td>
             <td>{{ v.betreff }}</td>
+            <td>{{ verwendete_vorlagen.get(v.id, "—") }}</td>
             <td>{{ v.empfaenger }}</td>
             <td>{{ v.gesendet }}</td>
             <td>{{ v.offen }}</td>
@@ -209,6 +210,7 @@
 
 {# ─── Script in {% block scripts %} → läuft NACH bootstrap.bundle.min.js ─── #}
 {% block scripts %}
+<script src="{{ url_for('static', filename='js/vorlagen.js') }}"></script>
 <script>
 document.addEventListener("DOMContentLoaded", function () {
 
@@ -265,7 +267,7 @@ document.addEventListener("DOMContentLoaded", function () {
   var fFormTitle    = document.getElementById("form-title");
   var fEmpfAlle     = document.getElementById("f-empf-alle");
   var fEmpfKons     = document.getElementById("f-empf-konsumenten");
-  var fBrevoTpl     = document.getElementById("f-brevo-template");
+  var fVorlage      = document.getElementById("f-vorlage");
 
   var editingId = null;
 
@@ -356,7 +358,7 @@ document.addEventListener("DOMContentLoaded", function () {
     var alle    = fEmpfAlle.checked;
     var days    = parseInt(fDays.value) || intervallTage();
     var test    = fTestReceiver.value.trim();
-    var tpl     = fBrevoTpl.value.trim();
+    var tpl     = fVorlage.value;
 
     pendingFormPayload = {
       subject: subject,
@@ -364,7 +366,7 @@ document.addEventListener("DOMContentLoaded", function () {
       days: days,
       alle_mitglieder: alle,
       test_receiver: test,
-      brevo_template: tpl || null,
+      vorlage: tpl,
     };
 
     if (test) {
@@ -435,11 +437,11 @@ document.addEventListener("DOMContentLoaded", function () {
     }
     var alle     = fEmpfAlle.checked;
     var days     = parseInt(fDays.value) || intervallTage();
-    var tpl      = fBrevoTpl.value.trim();
+    var tpl      = fVorlage.value;
 
     var payload = {
       subject: subject, message: message, frequenz: frequenz(), next_run: fNextRun.value,
-      days: days, alle_mitglieder: alle, brevo_template: tpl || null,
+      days: days, alle_mitglieder: alle, vorlage: tpl,
     };
 
     var url = editingId
@@ -474,7 +476,7 @@ document.addEventListener("DOMContentLoaded", function () {
     fNextRun.value  = "{{ erster_termin }}";
     zeigeRhythmus();
     fDays.value     = "7";
-    fBrevoTpl.value = "";
+    fVorlage.value = "";
     fTestReceiver.value = "";
     fEmpfKons.checked = true;
     fDaysWrap.style.display = "";
@@ -530,7 +532,7 @@ document.addEventListener("DOMContentLoaded", function () {
       fNextRun.value  = a.next_run;
       zeigeRhythmus();
       fDays.value     = a.member_days;
-      fBrevoTpl.value = a.brevo_template != null ? a.brevo_template : "";
+      setVorlage(fVorlage, a.vorlage);
 
       if (a.alle_mitglieder) {
         fEmpfAlle.checked = true;

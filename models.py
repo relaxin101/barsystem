@@ -157,6 +157,7 @@ class Aussendung(db.Model):
     member_days = db.Column(db.Integer, nullable=False, default=7)
     alle_mitglieder = db.Column(db.Boolean, nullable=False, default=False)
     brevo_template = db.Column(db.Integer, nullable=True)
+    mail_vorlage = db.Column(db.Text, nullable=True)  # Datei in static/mail, hat Vorrang vor brevo_template
     aktiv = db.Column(db.Boolean, default=True)
     last_run = db.Column(UTCDateTime, nullable=True)  # nur Information, den Versand löst next_run aus
     next_run = db.Column(UTCDateTime, nullable=True)
