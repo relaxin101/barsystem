@@ -28,7 +28,8 @@ Hier stehen alle Funktionen. Zu jeder Funktion: Name, was sie macht, wo man sie 
 - **Guthaben ansehen**: Nach dem Antippen eines Mitglieds steht das Guthaben oben neben dem Namen.
 - **Letzte Buchungen ansehen**: Auf der Buchen-Seite rechts unten stehen die letzten fünf Buchungen des Mitglieds.
 - **Zurück zur Startseite**: Über die Schaltfläche "Zurück" oben rechts auf der Buchen-Seite.
-- **Geschwärztes Konto**: Ist das Guthaben eines Mitglieds unter dem erlaubten Limit, wird das Konto geschwärzt. Statt der Getränke erscheint ein schwarzes Feld. Buchen ist dann nicht möglich. Das Mitglied muss erst wieder Geld einzahlen (bei einer berechtigten Person).
+- **Geschwärztes Konto**: Ist das Guthaben eines Mitglieds unter dem erlaubten Limit, wird das Konto geschwärzt. Statt der Getränke erscheint ein schwarzes Feld. Buchen ist dann nicht möglich. Das Mitglied muss erst wieder Geld einzahlen (bei einer berechtigten Person oder per Überweisung).
+- **Überweisen mit dem Handy**: Auf der Buchen-Seite gibt es oben rechts die Schaltfläche "Überweisen", neben "Zurück". Ist das Konto geschwärzt, steht zusätzlich groß "Jetzt überweisen" über dem schwarzen Feld. Es öffnet sich das Fenster "Guthaben überweisen" mit einem QR-Code. Das ist ein Bild aus kleinen Quadraten, das die App der Bank lesen kann. Empfänger, Betrag und Verwendungszweck sind dann schon ausgefüllt. Den Betrag darf man ändern, den Verwendungszweck nicht. Mit "Schließen" geht das Fenster wieder zu. Fehlt die Schaltfläche, ist die Funktion hier nicht eingerichtet.
 - **Ranking**: Eine Bestenliste. Zu finden über den Eintrag "Ranking" im Menü.
 
 ### Nur für berechtigte Personen (mit Anmeldung)
@@ -41,14 +42,21 @@ Hier stehen alle Funktionen. Zu jeder Funktion: Name, was sie macht, wo man sie 
 - **Artikel-Verwaltung**: Hier legt man Getränke und andere Waren an oder ändert sie. Man tippt auf eine Zeile und ändert Name, Preis, Reihenfolge und ob der Artikel angezeigt wird. Zu finden im Menü unter "Artikel".
 - **Mitglieder-Verwaltung**: Hier legt man Mitglieder an oder ändert sie (Name, Spitzname und mehr). Es können auch viele Mitglieder auf einmal aus einer Excel-Tabelle eingelesen werden. Zu finden im Menü unter "Mitglieder".
 - **"Bericht-Verwaltung"**: Erstellt Auswertungen aus den Daten, zum Beispiel "alle Buchungen der letzten Woche". Berichte lassen sich speichern und als Excel-Tabelle herunterladen. Hier gibt es auch den Bereich "Datenbank Backup & Restore": "Backup herunterladen" speichert alle Daten als Datei, "Importieren" spielt eine Sicherung wieder ein. Zu finden im Menü unter "Berichte".
-- **Aussendungen**: Verschickt regelmäßige Nachrichten per elektronischer Post an Mitglieder, zum Beispiel mit dem aktuellen Guthaben. Zu finden im Menü unter "Aussendungen".
+- **Aussendungen**: Verschickt Nachrichten per elektronischer Post (E-Mail) an Mitglieder, zum Beispiel mit dem aktuellen Guthaben. Zu finden im Menü unter "Aussendungen".
+  - Man füllt "Betreff" und "Nachricht" aus. Unter "Empfänger" wählt man "Konsumenten der letzten … Tage", "Alle aktiven Mitglieder" oder "Geschwärzte Mitglieder".
+  - "📤 Jetzt senden" verschickt die Nachricht einmal sofort. "💾 Speichern" legt sie für regelmäßiges Verschicken an.
+  - Bei "Rhythmus" wählt man "alle … Tage", "wöchentlich am" oder "monatlich am". Bei "Nächster Versand" steht, wann die Nachricht das nächste Mal verschickt wird. Dieses Datum kann man ändern.
+  - Bei "Vorlage" wählt man das Aussehen der Nachricht.
+  - Mit "Test-Email (optional)" schickt man die Nachricht zuerst nur an die eigene Adresse. Dazu die Adresse eintragen und auf "📤 Jetzt senden" tippen.
+- **"Versandprotokoll"**: Eine Liste aller verschickten Nachrichten, unten auf der Seite "Aussendungen". Sie zeigt, wie viele Nachrichten "Gesendet" sind, wie viele noch warten ("Wartet") und wie viele nicht ankamen ("Fehler"). Tippt man auf eine Zeile, sieht man jeden Empfänger einzeln. Texte und Empfänger werden nach 90 Tagen gelöscht.
 - **Einstellungen**: Hier ändert man zum Beispiel den Schwärzungstext, das Standard-Schwärzungslimit für neue Mitglieder und die Hotlist-Tage. Das Feld ausfüllen und auf "Speichern" tippen. Mit "Zurücksetzen" gilt wieder der frühere Wert. Zu finden im Menü unter "Einstellungen".
+- **Nachrichten bei Schwärzung und Aufbuchung**: Auf der Seite "Einstellungen" im Bereich "Benachrichtigungen". Mit "Mail bei Schwärzung" bekommt ein Mitglied eine Nachricht, sobald sein Konto geschwärzt wird. Mit "Mail bei Aufbuchung" bekommt es eine Nachricht, wenn Geld auf sein Konto kommt. Bei "Admin-Adressen" trägt man ein, wer eine Nachricht bekommt, wenn eine Aussendung fehlschlägt. Mehrere Adressen trennt man mit einem Komma. Danach auf "Speichern" tippen.
 - **Passwort ändern**: Hier ändert man das eigene Passwort. Zu finden im Menü unter "🔑 Passwort ändern".
 - **Abmeldung**: Über den Eintrag "Logout" im Menü.
 
 ### Nur für Superusers (eine Anmeldung mit mehr Rechten)
 
-- **Weitere Einstellungen**: Auf der Seite "Einstellungen" sieht ein Superuser zusätzlich die Bereiche "Aussendungen" und "Auto-Aufbuchung".
+- **Weitere Einstellungen**: Auf der Seite "Einstellungen" sieht ein Superuser zusätzlich die Bereiche "Aussendungen", "Auto-Aufbuchung" und "Überweisung per QR-Code". Unter "Aussendungen" steht zum Beispiel "Antworten an": Dorthin gehen Antworten der Mitglieder. Unter "Überweisung per QR-Code" trägt man "IBAN" und "Empfänger" ein. Ohne beides gibt es keinen QR-Code.
 - **Benutzer**: Hier legt man Anmeldungen an, setzt Passwörter neu und löscht Anmeldungen. Zu finden im Menü unter "Benutzer". Wenn jemand sein Amt abgibt, löscht man hier seine Anmeldung oder setzt das Passwort neu.
 
 Berichte können nur lesen. Bestehende Daten ändern sie nicht. Das "Backup herunterladen" enthält für normale User keine Anmeldungen und keine Einstellungen.
