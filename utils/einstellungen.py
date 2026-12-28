@@ -27,11 +27,12 @@ class Definition:
     key: str
     label: str
     gruppe: str
-    typ: str = "text"  # text, zahl, euro, regex, vorlage, ja_nein, adressen
+    typ: str = "text"  # text, zahl, euro, regex, vorlage, ja_nein, adressen, iban
     standard: object = None
     superuser: bool = False
     minimum: int = None
     maximum: int = None
+    laenge: int = None  # höchste Anzahl Zeichen
     hilfe: str = ""
 
 
@@ -41,6 +42,7 @@ GRUPPE_ALLGEMEIN = "Allgemein"
 GRUPPE_AUSSENDUNGEN = "Aussendungen"
 GRUPPE_BENACHRICHTIGUNGEN = "Benachrichtigungen"
 GRUPPE_AUTO = "Auto-Aufbuchung"
+GRUPPE_QR = "Überweisung per QR-Code"
 
 DEFINITIONEN = {d.key: d for d in (
     Definition("SCHWAERZUNGS_TEXT", "Schwärzungstext", GRUPPE_ALLGEMEIN, standard="Du bist geschwärzt!"),
@@ -103,6 +105,22 @@ DEFINITIONEN = {d.key: d for d in (
     Definition("AUTO_KONTO_GROUP", "Gruppe im Konto-Regex", GRUPPE_AUTO, typ="zahl", standard=1, superuser=True, minimum=0),
     Definition("AUTO_BETRAG_REGEX", "Regex für den Betrag", GRUPPE_AUTO, typ="regex", superuser=True, hilfe="Leer deaktiviert die Auto-Aufbuchung."),
     Definition("AUTO_BETRAG_GROUP", "Gruppe im Betrag-Regex", GRUPPE_AUTO, typ="zahl", standard=1, superuser=True, minimum=0),
+
+    Definition(
+        "QR_IBAN", "IBAN", GRUPPE_QR, typ="iban", superuser=True,
+        hilfe="Ohne IBAN und Empfänger gibt es keinen QR-Code.",
+    ),
+    Definition("QR_EMPFAENGER", "Empfänger", GRUPPE_QR, superuser=True, laenge=70, hilfe="Name des Kontos."),
+    Definition(
+        "QR_ZWECK", "Verwendungszweck", GRUPPE_QR, superuser=True, standard="BS {name}", laenge=70,
+        hilfe="{name} wird ersetzt. Muss zum Regex der Auto-Aufbuchung passen.",
+    ),
+    Definition(
+        "QR_AUFSCHLAG", "Aufschlag auf die Schulden (€)", GRUPPE_QR, typ="euro", standard=10, superuser=True, minimum=0,
+    ),
+    Definition(
+        "QR_STANDARDBETRAG", "Betrag ohne Schulden (€)", GRUPPE_QR, typ="euro", standard=20, superuser=True, minimum=1,
+    ),
 )}
 
 _REGEX_GRUPPEN = (
@@ -170,7 +188,7 @@ def einstellung(key):
     if definition.typ == "adressen":
         return adressen(wert)
     if definition.typ == "euro":
-        return round(float(wert) * 100) if wert else None
+        return round(float(wert.replace(",", ".")) * 100) if wert else None
     return wert
 
 
@@ -185,7 +203,19 @@ def adressen(wert):
     return list(dict.fromkeys(a.strip() for a in wert.split(",") if a.strip()))
 
 
+def iban_gueltig(iban):
+    """Prüfziffer nach ISO 13616: Buchstaben als Zahlen, Rest bei 97 muss 1 sein."""
+    iban = iban.replace(" ", "").upper()
+    if not re.fullmatch(r"[A-Z]{2}\d{2}[A-Z0-9]{11,30}", iban):
+        return False
+    return int("".join(str(int(zeichen, 36)) for zeichen in iban[4:] + iban[:4])) % 97 == 1
+
+
 def _fehler_im_wert(definition, wert):
+    if definition.laenge and len(wert) > definition.laenge:
+        return f"Höchstens {definition.laenge} Zeichen."
+    if definition.key == "QR_ZWECK" and "{name}" not in wert:
+        return "{name} fehlt, sonst lässt sich die Überweisung keinem Mitglied zuordnen."
     if definition.typ == "zahl":
         try:
             zahl = int(wert)
@@ -202,6 +232,10 @@ def _fehler_im_wert(definition, wert):
             return "Bitte einen Betrag eingeben, z. B. -50."
         if not abs(betrag) <= MAX_EURO:  # so herum fällt auch nan durch
             return f"Der Betrag muss zwischen -{MAX_EURO} und {MAX_EURO} liegen."
+        if definition.minimum is not None and betrag < definition.minimum:
+            return f"Der Betrag muss mindestens {definition.minimum} € sein."
+    elif definition.typ == "iban" and wert and not iban_gueltig(wert):
+        return "Diese IBAN stimmt nicht, bitte auf Tippfehler prüfen."
     elif definition.typ == "adressen":
         falsch = [a for a in adressen(wert) if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", a)]
         if falsch:

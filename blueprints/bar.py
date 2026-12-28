@@ -7,6 +7,7 @@ from datetime import timedelta
 from utils.admin import mitglied_sperren, suche_mitglied
 from utils.benachrichtigung import guthaben_aendern
 from utils.einstellungen import einstellung
+from utils.ueberweisung import fuer_buchen_seite
 from utils.zeit import utcnow
 
 bar_bp = Blueprint("bar", __name__)
@@ -186,6 +187,7 @@ def buchen():
             buchungen=buchungen,
             schwaerzungs_text=einstellung("SCHWAERZUNGS_TEXT"),
             schwaerzungs_bild=schwaerzungs_bild,
+            ueberweisung=fuer_buchen_seite(mitglied),
         )
 
     # POST → Buchung(en)
