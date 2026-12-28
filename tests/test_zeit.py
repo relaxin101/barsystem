@@ -278,16 +278,16 @@ class TestBackupRestore:
 
 
 class TestScheduler:
-    def test_cronjob_compares_last_run(self, app, db):
+    def test_cronjob_compares_next_run(self, app, db):
         from blueprints.admin.aussendungen import cronjob
 
         faellig = Aussendung(
             subject="Fällig", message="m", frequenz="7", aktiv=True,
-            last_run=utcnow() - timedelta(days=8),
+            next_run=utcnow() - timedelta(minutes=1),
         )
         offen = Aussendung(
             subject="Offen", message="m", frequenz="7", aktiv=True,
-            last_run=utcnow() - timedelta(days=1),
+            next_run=utcnow() + timedelta(minutes=1),
         )
         db.session.add_all([faellig, offen])
         db.session.commit()

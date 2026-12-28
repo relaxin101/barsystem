@@ -158,7 +158,8 @@ class Aussendung(db.Model):
     alle_mitglieder = db.Column(db.Boolean, nullable=False, default=False)
     brevo_template = db.Column(db.Integer, nullable=True)
     aktiv = db.Column(db.Boolean, default=True)
-    last_run = db.Column(UTCDateTime, nullable=True)
+    last_run = db.Column(UTCDateTime, nullable=True)  # nur Information, den Versand löst next_run aus
+    next_run = db.Column(UTCDateTime, nullable=True)
 
     def __repr__(self):
         return f"<Aussendung {self.subject} ({self.frequenz})>"

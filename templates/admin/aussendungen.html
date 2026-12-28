@@ -24,23 +24,33 @@
           <input type="text" id="f-subject" class="form-control">
         </div>
 
-        <!-- Frequenz -->
-        <div class="col-md-3">
-          <label class="form-label">Frequenz</label>
-          <input list="frequenz-options" id="f-frequenz" class="form-control" value="7">
-          <datalist id="frequenz-options">
-            <option value="1">täglich</option>
-            <option value="7">wöchentlich</option>
-            <option value="14">zweiwöchentlich</option>
-            <option value="30">monatlich</option>
-            <option value="weekly">weekly</option>
-            <option value="monthly">monthly</option>
-          </datalist>
-          <small class="text-muted">Anzahl Tage oder "weekly" / "monthly"</small>
+        <!-- Rhythmus -->
+        <div class="col-md-6">
+          <label class="form-label" for="f-rhythmus">Rhythmus</label>
+          <div class="input-group">
+            <select id="f-rhythmus" class="form-select">
+              <option value="tage">alle … Tage</option>
+              <option value="woche">wöchentlich am</option>
+              <option value="monat">monatlich am</option>
+            </select>
+            <input type="number" id="f-tage" class="form-control" value="7" min="1" max="{{ max_tage }}" aria-label="Anzahl Tage">
+            <select id="f-wochentag" class="form-select" aria-label="Wochentag">
+              {% for tag in wochentage %}<option value="{{ loop.index0 }}">{{ tag }}</option>{% endfor %}
+            </select>
+            <input type="number" id="f-monatstag" class="form-control" value="1" min="1" max="31" aria-label="Tag im Monat">
+          </div>
+          <small class="text-muted" id="f-monat-hint">In kurzen Monaten am letzten Tag.</small>
+        </div>
+
+        <!-- Nächster Versand -->
+        <div class="col-md-6">
+          <label class="form-label" for="f-next-run">Nächster Versand</label>
+          <input type="datetime-local" id="f-next-run" class="form-control" value="{{ erster_termin }}">
+          <small class="text-muted">Danach geht es im Rhythmus weiter.</small>
         </div>
 
         <!-- Brevo Template -->
-        <div class="col-md-3">
+        <div class="col-md-6">
           <label class="form-label">Brevo Template #</label>
           <input type="number" id="f-brevo-template" class="form-control"
                  placeholder="{{ brevo_template_default }} (Standard)">
@@ -103,8 +113,9 @@
   <div class="card">
     {% call tabelle(
       "aussendungen-table",
-      ["Betreff", "Frequenz", "Empfänger",
+      ["Betreff", "Rhythmus", "Empfänger",
        {"titel": "Aktiv", "sort": False, "klasse": "tabelle-spalte-aktiv"},
+       "Nächster Versand",
        "Letzte Ausführung",
        {"titel": "Aktionen", "sort": False}],
       leer="Keine Aussendungen vorhanden."
@@ -113,11 +124,7 @@
           <tr data-id="{{ a.id }}">
             <td>{{ a.subject }}</td>
             <td>
-              {% if a.frequenz in ['weekly', 'monthly', 'daily', 'yearly'] %}
-                {{ a.frequenz }}
-              {% else %}
-                alle {{ a.frequenz }} Tage
-              {% endif %}
+              {{ rhythmus_text(a.frequenz) }}
             </td>
             <td>
               {% if a.alle_mitglieder %}
@@ -132,6 +139,9 @@
                        {% if a.aktiv %}checked{% endif %}
                        style="cursor:pointer; width:2.5em; height:1.3em;">
               </div>
+            </td>
+            <td class="next-run" style="font-size:.9em;" data-wert="{{ a.next_run.isoformat() if a.aktiv and a.next_run else '' }}">
+              {% if a.aktiv and a.next_run %}{{ a.next_run|local_time }}{% else %}—{% endif %}
             </td>
             <td class="text-muted" style="font-size:.9em;" data-wert="{{ a.last_run.isoformat() if a.last_run else '' }}">
               {% if a.last_run %}{{ a.last_run|local_time }}{% else %}—{% endif %}
@@ -183,14 +193,6 @@ document.addEventListener("DOMContentLoaded", function () {
     return bootstrap.Modal.getOrCreateInstance(document.getElementById("confirmModal"));
   }
 
-  /* ── Frequenz → Tage ── */
-  function freqToDays(f) {
-    const map = { daily: 1, weekly: 7, monthly: 30, yearly: 365 };
-    if (map[f] !== undefined) return map[f];
-    const n = parseInt(f);
-    return isNaN(n) ? 7 : n;
-  }
-
   /* ── Toast ── */
   function showToast(msg, type) {
     type = type || "success";
@@ -218,7 +220,13 @@ document.addEventListener("DOMContentLoaded", function () {
   ══════════════════════════════════════════════ */
   var fSubject      = document.getElementById("f-subject");
   var fMessage      = document.getElementById("f-message");
-  var fFrequenz     = document.getElementById("f-frequenz");
+  var fRhythmus     = document.getElementById("f-rhythmus");
+  var fRhythmusZahl = {
+    tage:  document.getElementById("f-tage"),
+    woche: document.getElementById("f-wochentag"),
+    monat: document.getElementById("f-monatstag"),
+  };
+  var fNextRun      = document.getElementById("f-next-run");
   var fDays         = document.getElementById("f-days");
   var fDaysHint     = document.getElementById("f-days-hint");
   var fDaysLabel    = document.getElementById("f-days-label");
@@ -234,9 +242,39 @@ document.addEventListener("DOMContentLoaded", function () {
 
   var editingId = null;
 
+  /* ── Rhythmus: so wie in utils/rhythmus.py gespeichert ── */
+  function frequenz() {
+    var zahl = fRhythmusZahl[fRhythmus.value].value;
+    return fRhythmus.value === "tage" ? zahl : fRhythmus.value + ":" + zahl;
+  }
+
+  function intervallTage() {
+    return { tage: parseInt(fRhythmusZahl.tage.value) || 7, woche: 7, monat: 31 }[fRhythmus.value];
+  }
+
+  function zeigeRhythmus() {
+    for (var art in fRhythmusZahl) {
+      fRhythmusZahl[art].style.display = art === fRhythmus.value ? "" : "none";
+    }
+    document.getElementById("f-monat-hint").style.display = fRhythmus.value === "monat" ? "" : "none";
+  }
+
+  async function rhythmusGeaendert() {
+    zeigeRhythmus();
+    if (!fEmpfAlle.checked) { fDays.value = intervallTage(); }
+    updateDaysHint();
+    var res = await fetch("/admin/aussendungen/termin?frequenz=" + encodeURIComponent(frequenz()));
+    fNextRun.value = (await res.json()).next_run;
+  }
+
+  fRhythmus.addEventListener("change", rhythmusGeaendert);
+  Object.values(fRhythmusZahl).forEach(function (feld) {
+    feld.addEventListener("change", rhythmusGeaendert);
+  });
+
   /* ── Tage-Hinweis aktualisieren ── */
   function updateDaysHint() {
-    var interval = freqToDays(fFrequenz.value.trim());
+    var interval = intervallTage();
     var days = parseInt(fDays.value) || interval;
     fDaysLabel.textContent = days;
     if (!fEmpfAlle.checked && days < interval) {
@@ -251,16 +289,10 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   fDays.addEventListener("change", function () {
-    var interval = freqToDays(fFrequenz.value.trim());
+    var interval = intervallTage();
     if (parseInt(fDays.value) < interval && !fEmpfAlle.checked) {
       fDays.value = interval;
     }
-    updateDaysHint();
-  });
-
-  fFrequenz.addEventListener("input", function () {
-    var interval = freqToDays(fFrequenz.value.trim());
-    if (!fEmpfAlle.checked) { fDays.value = interval; }
     updateDaysHint();
   });
 
@@ -279,6 +311,7 @@ document.addEventListener("DOMContentLoaded", function () {
       : "📤 Jetzt senden";
   });
 
+  zeigeRhythmus();
   updateDaysHint();
 
   /* ══════════════════════════════════════════════
@@ -294,7 +327,7 @@ document.addEventListener("DOMContentLoaded", function () {
       return;
     }
     var alle    = fEmpfAlle.checked;
-    var days    = parseInt(fDays.value) || freqToDays(fFrequenz.value.trim());
+    var days    = parseInt(fDays.value) || intervallTage();
     var test    = fTestReceiver.value.trim();
     var tpl     = fBrevoTpl.value.trim();
 
@@ -373,13 +406,12 @@ document.addEventListener("DOMContentLoaded", function () {
       showToast("Betreff und Nachricht sind erforderlich.", "error");
       return;
     }
-    var frequenz = fFrequenz.value.trim();
     var alle     = fEmpfAlle.checked;
-    var days     = parseInt(fDays.value) || freqToDays(frequenz);
+    var days     = parseInt(fDays.value) || intervallTage();
     var tpl      = fBrevoTpl.value.trim();
 
     var payload = {
-      subject: subject, message: message, frequenz: frequenz,
+      subject: subject, message: message, frequenz: frequenz(), next_run: fNextRun.value,
       days: days, alle_mitglieder: alle, brevo_template: tpl || null,
     };
 
@@ -410,7 +442,10 @@ document.addEventListener("DOMContentLoaded", function () {
     editingId = null;
     fSubject.value  = "";
     fMessage.value  = "";
-    fFrequenz.value = "7";
+    fRhythmus.value = "tage";
+    fRhythmusZahl.tage.value = "7";
+    fNextRun.value  = "{{ erster_termin }}";
+    zeigeRhythmus();
     fDays.value     = "7";
     fBrevoTpl.value = "";
     fTestReceiver.value = "";
@@ -448,7 +483,9 @@ document.addEventListener("DOMContentLoaded", function () {
       if (!data.success) {
         e.target.checked = !e.target.checked;
         showToast("Fehler beim Umschalten.", "error");
+        return;
       }
+      row.querySelector(".next-run").textContent = data.next_run;
     });
 
     /* Bearbeiten */
@@ -461,7 +498,10 @@ document.addEventListener("DOMContentLoaded", function () {
       editingId = id;
       fSubject.value  = a.subject;
       fMessage.value  = a.message;
-      fFrequenz.value = a.frequenz;
+      fRhythmus.value = a.rhythmus;
+      fRhythmusZahl[a.rhythmus].value = a.rhythmus_zahl;
+      fNextRun.value  = a.next_run;
+      zeigeRhythmus();
       fDays.value     = a.member_days;
       fBrevoTpl.value = a.brevo_template != null ? a.brevo_template : "";
 

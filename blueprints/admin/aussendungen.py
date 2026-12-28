@@ -11,20 +11,29 @@ from utils.brevo import (
     get_member_count,
 )
 from utils.einstellungen import einstellung
-from utils.zeit import utcnow
+from utils.rhythmus import (
+    MAX_TAGE,
+    WOCHENTAGE,
+    erster_termin,
+    intervall_tage,
+    naechster_termin,
+    rhythmus_text,
+    zerlegen,
+    zerlegen_oder_woechentlich,
+)
+from utils.zeit import LOCAL_TZ, parse_local, utcnow
 
 aussendungen_bp = Blueprint("aussendungen", __name__, url_prefix="/aussendungen")
 
 
-def _freq_to_days(frequenz):
-    """Konvertiert Frequenz-String zu Anzahl Tage."""
-    mapping = {"daily": 1, "weekly": 7, "monthly": 30, "yearly": 365}
-    if frequenz in mapping:
-        return mapping[frequenz]
-    try:
-        return int(frequenz)
-    except (ValueError, TypeError):
-        return 7
+def _formularwert(zeitpunkt):
+    """Ortszeit im Format von <input type="datetime-local">."""
+    return zeitpunkt.astimezone(LOCAL_TZ).strftime("%Y-%m-%dT%H:%M") if zeitpunkt else ""
+
+
+def _gespeicherte_senden(app, aussendung_id):
+    with app.app_context():
+        brevo_send(db.session.get(Aussendung, aussendung_id))
 
 
 def _im_hintergrund_senden(app, mitglied_ids, subject, message, since, template):
@@ -43,6 +52,10 @@ def index():
         "admin/aussendungen.html",
         aussendungen=alle,
         brevo_template_default=einstellung("BREVO_TEMPLATE"),
+        rhythmus_text=rhythmus_text,
+        wochentage=WOCHENTAGE,
+        max_tage=MAX_TAGE,
+        erster_termin=_formularwert(erster_termin("7", utcnow())),
     )
 
 
@@ -107,34 +120,51 @@ def send_aussendung():
     return jsonify({"success": True, "message": f"Versand an {anzahl} Mitglieder gestartet."})
 
 
+def _formular_uebernehmen(a, data):
+    """Prüft die Formularwerte und schreibt sie in a. Gibt einen Fehlertext zurück oder None."""
+    subject = (data.get("subject") or "").strip()
+    message = (data.get("message") or "").strip()
+    if not subject or not message:
+        return "Betreff und Nachricht sind erforderlich."
+
+    frequenz = str(data.get("frequenz") or "7").strip()
+    try:
+        zerlegen(frequenz)
+    except ValueError:
+        return f"Ungültiger Rhythmus. Erlaubt sind 1 bis {MAX_TAGE} Tage, ein Wochentag oder ein Tag im Monat."
+
+    try:
+        next_run = parse_local(data["next_run"]) if data.get("next_run") else erster_termin(frequenz, utcnow())
+    except ValueError:
+        return "Ungültiges Datum beim nächsten Versand."
+    if next_run <= utcnow():
+        return "Der nächste Versand muss in der Zukunft liegen."
+
+    a.subject = subject
+    a.message = message
+    a.frequenz = frequenz
+    a.next_run = next_run
+    a.alle_mitglieder = bool(data.get("alle_mitglieder", False))
+
+    interval = intervall_tage(frequenz)
+    days = int(data.get("days") or interval)
+    if not a.alle_mitglieder and days < interval:
+        days = interval
+    a.member_days = days
+
+    brevo_tpl = data.get("brevo_template") or None
+    a.brevo_template = int(brevo_tpl) if brevo_tpl else None
+    return None
+
+
 # Neue Aussendung speichern
 @aussendungen_bp.route("/create", methods=["POST"])
 @login_required
 def create_aussendung():
-    data = request.get_json()
-    subject = (data.get("subject") or "").strip()
-    message = (data.get("message") or "").strip()
-    frequenz = (data.get("frequenz") or "7").strip()
-    alle_mitglieder = bool(data.get("alle_mitglieder", False))
-    brevo_tpl = data.get("brevo_template") or None
-
-    interval = _freq_to_days(frequenz)
-    days = int(data.get("days") or interval)
-    if not alle_mitglieder and days < interval:
-        days = interval
-
-    if not subject or not message:
-        return jsonify({"success": False, "message": "Betreff und Nachricht sind erforderlich."})
-
-    a = Aussendung(
-        subject=subject,
-        message=message,
-        frequenz=frequenz,
-        member_days=days,
-        alle_mitglieder=alle_mitglieder,
-        brevo_template=int(brevo_tpl) if brevo_tpl else None,
-        aktiv=True,
-    )
+    a = Aussendung(aktiv=True)
+    fehler = _formular_uebernehmen(a, request.get_json())
+    if fehler:
+        return jsonify({"success": False, "message": fehler})
     db.session.add(a)
     db.session.commit()
     return jsonify({"success": True})
@@ -145,24 +175,19 @@ def create_aussendung():
 @login_required
 def update_aussendung(id):
     a = Aussendung.query.get_or_404(id)
-    data = request.get_json()
-
-    a.subject = (data.get("subject") or "").strip()
-    a.message = (data.get("message") or "").strip()
-    a.frequenz = (data.get("frequenz") or "7").strip()
-    a.alle_mitglieder = bool(data.get("alle_mitglieder", False))
-
-    interval = _freq_to_days(a.frequenz)
-    days = int(data.get("days") or interval)
-    if not a.alle_mitglieder and days < interval:
-        days = interval
-    a.member_days = days
-
-    brevo_tpl = data.get("brevo_template") or None
-    a.brevo_template = int(brevo_tpl) if brevo_tpl else None
-
+    fehler = _formular_uebernehmen(a, request.get_json())
+    if fehler:
+        return jsonify({"success": False, "message": fehler})
     db.session.commit()
     return jsonify({"success": True})
+
+
+# Vorschlag für "Nächster Versand", wenn im Formular der Rhythmus wechselt
+@aussendungen_bp.route("/termin", methods=["GET"])
+@login_required
+def termin_vorschlag():
+    termin = erster_termin(request.args.get("frequenz", "7"), utcnow())
+    return jsonify({"success": True, "next_run": _formularwert(termin)})
 
 
 # Aussendung loeschen
@@ -181,8 +206,12 @@ def delete_aussendung(id):
 def toggle_aussendung(id):
     a = Aussendung.query.get_or_404(id)
     a.aktiv = not a.aktiv
+    # Während der Pause verpasste Termine nicht nachholen
+    if a.aktiv and a.next_run and a.next_run <= utcnow():
+        a.next_run = naechster_termin(a.frequenz, a.next_run, utcnow())
     db.session.commit()
-    return jsonify({"success": True, "aktiv": a.aktiv})
+    termin = a.next_run.astimezone(LOCAL_TZ).strftime("%d.%m.%Y %H:%M") if a.aktiv and a.next_run else "—"
+    return jsonify({"success": True, "aktiv": a.aktiv, "next_run": termin})
 
 
 # Empfaenger-Vorschau fuer gespeicherte Aussendung
@@ -201,10 +230,9 @@ def run_aussendung(id):
     a = Aussendung.query.get_or_404(id)
     if not a.aktiv:
         return jsonify({"success": False, "message": "Aussendung ist inaktiv."})
-    # Der Scheduler sendet alles ohne last_run; im Request würde Gunicorn nach 30 s abbrechen
-    a.last_run = None
-    db.session.commit()
-    return jsonify({"success": True, "message": "Wird innerhalb einer Minute versendet."})
+    # Im Hintergrund: Gunicorn bricht Requests nach 30 s ab. Der geplante Termin bleibt.
+    Thread(target=_gespeicherte_senden, args=(current_app._get_current_object(), a.id), daemon=True).start()
+    return jsonify({"success": True, "message": "Versand gestartet."})
 
 
 # Aussendung laden (fuer Bearbeitungs-Formular)
@@ -212,13 +240,16 @@ def run_aussendung(id):
 @login_required
 def get_aussendung(id):
     a = Aussendung.query.get_or_404(id)
+    rhythmus, rhythmus_zahl = zerlegen_oder_woechentlich(a.frequenz)
     return jsonify({
         "success": True,
         "aussendung": {
             "id": a.id,
             "subject": a.subject,
             "message": a.message,
-            "frequenz": a.frequenz,
+            "rhythmus": rhythmus,
+            "rhythmus_zahl": rhythmus_zahl,
+            "next_run": _formularwert(a.next_run),
             "member_days": a.member_days,
             "alle_mitglieder": a.alle_mitglieder,
             "brevo_template": a.brevo_template,
@@ -256,8 +287,16 @@ def send_preview():
 # Cronjob (wird von app.py gestartet)
 def cronjob(app):
     with app.app_context():
-        alle = Aussendung.query.filter_by(aktiv=True).all()
-        for a in alle:
-            days = _freq_to_days(a.frequenz)
-            if a.last_run is None or a.last_run + timedelta(days=days) <= utcnow():
-                brevo_send(a)
+        for a in Aussendung.query.filter_by(aktiv=True).all():
+            try:
+                if a.next_run is None:  # kein Termin, z. B. nach einem Import: nie sofort senden
+                    a.next_run = erster_termin(a.frequenz, utcnow())
+                    db.session.commit()
+                elif a.next_run <= utcnow():
+                    # brevo_send speichert den neuen Termin vor dem Versand mit
+                    a.next_run = naechster_termin(a.frequenz, a.next_run, utcnow())
+                    brevo_send(a)
+            except Exception:
+                # Eine kaputte Aussendung darf die anderen nicht aufhalten
+                db.session.rollback()
+                current_app.logger.exception("Aussendung #%s fehlgeschlagen", a.id)
