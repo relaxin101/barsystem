@@ -192,6 +192,13 @@ def test_single_mail_calls_brevo_api(app):
     assert result.ok is True
 
 
+def test_nachricht_wird_escaped_zeilenumbruch_bleibt(app):
+    with patch("utils.brevo.requests.post") as post:
+        single_mail("S", "a@example.com", "A", "Bier <groß>\n& mehr", "€ 0,00")
+
+    assert post.call_args.kwargs["json"]["params"]["message"] == "Bier &lt;groß&gt;<br>&amp; mehr"
+
+
 def test_single_mail_logs_on_failure(app):
     mock_response = MagicMock()
     mock_response.ok = False
@@ -202,6 +209,20 @@ def test_single_mail_logs_on_failure(app):
         result = single_mail("Sub", "x@y.com", "X", "msg", "€ 0,00")
 
     assert result.ok is False
+
+
+def test_verbrauch_escapet_artikelnamen(db, mitglied, artikel):
+    artikel.name = "Bier <groß> & kalt"
+    db.session.add(Buchung(
+        mitglied_id=mitglied.id, artikel_id=artikel.id, menge=1,
+        preis_pro_einheit=200, gesamtpreis=-200, zeitstempel=utcnow(),
+    ))
+    db.session.commit()
+
+    html = _get_verbrauch(mitglied.id, utcnow() - timedelta(hours=1))
+
+    assert "Bier &lt;groß&gt; &amp; kalt</td>" in html
+    assert html.startswith("<table")
 
 
 # ---------------------------------------------------------------------------

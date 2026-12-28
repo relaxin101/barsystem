@@ -5,6 +5,7 @@ import logging
 from datetime import timedelta
 
 import requests
+from markupsafe import escape
 from sqlalchemy import func, case
 
 from config import BREVO_SECRET
@@ -72,7 +73,7 @@ def _get_verbrauch(mitglied_id, since):
         gesamt_cents = row.menge * row.preis_pro_einheit
         html += (
             "<tr>"
-            f'<td style="{td}">{row.name}</td>'
+            f'<td style="{td}">{escape(row.name)}</td>'
             f'<td style="text-align:right;padding:3px 12px;">{int(row.menge)}</td>'
             f'<td style="text-align:right;padding:3px 12px;">{_eur(row.preis_pro_einheit)}</td>'
             f'<td style="{td_r}">{_eur(gesamt_cents)}</td>'
@@ -134,7 +135,9 @@ def single_mail(subject, recipient_mail, recipient_name, message, amount,
                 "title": subject,
                 "name": recipient_name,
                 "amount": amount,
-                "message": message.replace("\n", "<br>"),
+                # Unser eigenes HTML, die Vorlage muss es mit |safe einsetzen. Deshalb hier
+                # escapen. Alle anderen Parameter escapet Brevo selbst.
+                "message": str(escape(message)).replace("\n", "<br>"),
                 "verbrauch": verbrauch or "",
                 "gutschrift": gutschrift or "€ 0,00",
                 "abbuchung": abbuchung or "€ 0,00",
