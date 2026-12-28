@@ -11,7 +11,7 @@ from models import Aussendung, Mail, Mitglied
 from utils.brevo import MailAbgelehnt, NichtErreichbar, SpaeterNochmal
 from utils.einstellungen import einstellung, pruefen, speichern
 from utils.mails import einreihen, senden, single_mail, werte_fuer
-from utils.vorlagen import farben, kontrast, rendern, zerlegen
+from utils.vorlagen import farben, jinja_dateien, kontrast, rendern, zerlegen
 
 
 @pytest.fixture()
@@ -135,6 +135,24 @@ def test_farben_kommen_aus_style_css(monkeypatch, tmp_path, farbe, schrift):
     html = rendern("standard.html", {})
     assert f'bgcolor="{farbe}" style="padding:24px;color:{schrift};"' in html
     assert "#F0EDF8" in html  # "red" ist kein #rrggbb
+
+
+def test_jede_vorlage_hat_rahmen_und_nachricht():
+    dateien = jinja_dateien()
+    assert "layout.jinja" not in dateien
+    for datei in dateien:
+        html = rendern(datei, {"title": "Betreff", "message": "Die Nachricht", "amount": "€ 1,00", "email": "m@example.org"})
+        for text in ("Dein Barsystem.", "Betreff", "Die Nachricht", "€ 1,00", "(m@example.org)"):
+            assert text in html, datei
+
+
+def test_vorlage_guthaben_ohne_tabelle():
+    werte = {"amount": "€ 5,00", "gutschrift": "€ 20,00", "abbuchung": "€ 15,00", "verbrauch": "TABELLE"}
+    html = rendern("guthaben.html", werte)
+    assert "Eingezahlt: € 20,00<br>Verbraucht: € 15,00" in html
+    assert "TABELLE" not in html
+    assert "TABELLE" in rendern("standard.html", werte)
+    assert "Eingezahlt" not in rendern("guthaben.html", werte | {"gutschrift": "€ 0,00", "abbuchung": "€ 0,00"})
 
 
 def test_schrift_ist_lesbar():

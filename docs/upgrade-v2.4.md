@@ -40,7 +40,7 @@ Alle sind optional. Was mit „ja“ markiert ist, lässt sich auch im Adminpane
 | `SMTP_MAILS_PRO_MINUTE` | Standard 5 | ja |
 | `ANTWORT_ADRESSE` | „Antworten an“, leer = Absender | ja |
 | `MAIL_BEI_SCHWAERZUNG`, `MAIL_BEI_AUFBUCHUNG` | 1 = an, 0 = aus (Standard) | ja |
-| `VORLAGE_SCHWAERZUNG`, `VORLAGE_AUFBUCHUNG` | leer = `static/mail/standard.html` | ja |
+| `VORLAGE_SCHWAERZUNG`, `VORLAGE_AUFBUCHUNG` | leer = `schwaerzung.html` bzw. `aufbuchung.html` aus `static/mail/` | ja |
 | `ADMIN_ADRESSEN` | Empfänger bei fehlgeschlagenen Aussendungen, mehrere mit Komma | ja |
 | `QR_IBAN`, `QR_EMPFAENGER` | Konto für den QR-Code. Fehlt eines davon, gibt es keinen. | ja |
 | `QR_ZWECK` | Standard `BS {name}`, muss zu `AUTO_KONTO_REGEX` passen | ja |
@@ -52,9 +52,14 @@ Den Abschnitt „Benachrichtigungen“ sehen alle Admins, „Aussendungen“, �
 
 ## Mail-Vorlagen
 
-- **Jinja:** Dateien `*.html` in `static/mail/`, per SSH oder FTP hochladen. Sie gelten sofort, ohne Neustart. Als Muster `standard.html` kopieren und **unter neuem Namen** speichern, sonst gibt es beim nächsten Update Konflikte.
+- **Jinja:** Dateien `*.html` in `static/mail/`, per SSH oder FTP hochladen. Sie gelten sofort, ohne Neustart. Für eigene Vorlagen `standard.html` kopieren und **unter neuem Namen** speichern, sonst gibt es beim nächsten Update Konflikte.
+  - `standard.html`: Guthaben und Tabelle mit dem Verbrauch
+  - `guthaben.html`: nur Guthaben, Eingezahlt und Verbraucht, ohne Tabelle
+  - `schwaerzung.html`, `aufbuchung.html`: für die Mails an Mitglieder
+  - `aussendung_fehlgeschlagen.html`: für die Mail an die Admins, fest eingestellt
+  - `layout.jinja`: gemeinsamer Header und Footer, steht nicht in der Auswahl
 - **Brevo:** wie bisher bei Brevo anlegen. Nur mit der Brevo-API verfügbar, nicht mit SMTP.
-- **Vereinsname und Anschrift** stehen im Footer. Oben in der eigenen Kopie bei `verein` und `anschrift` eintragen, dann die Kopie unter „Einstellungen“ als „Standard-Vorlage“, „Vorlage bei Schwärzung“ und „Vorlage bei Aufbuchung“ wählen.
+- **Vereinsname und Anschrift** stehen im Footer. Oben in `static/mail/layout.jinja` bei `verein` und `anschrift` eintragen, das gilt für alle Vorlagen. `make prod-update` behält die Änderung.
 - **Farben** von Header und Footer kommen aus `static/css/style.css` (`--primary-main` und `--primary-secondary`, als `#rrggbb`). Die Schriftfarbe passt sich an.
 - **Logo:** `static/img/logo.png` steht links im Footer, wenn die Datei da ist. Nur über SMTP, die Brevo-API kann keine Bilder im Text. Es hängt an jeder Mail, also ein kleines Bild verwenden (etwa 200 Pixel breit).
 - Jinja- und Brevo-Vorlagen bekommen dieselben Werte: `params.title`, `params.name`, `params.email`, `params.amount`, `params.message`, `params.verbrauch`, `params.gutschrift`, `params.abbuchung` und neu `params.qr`.
@@ -94,7 +99,7 @@ Den Abschnitt „Benachrichtigungen“ sehen alle Admins, „Aussendungen“, �
 
 **Nach dem Update**
 - [ ] Unter „Aussendungen“ bei jeder Zeile „Nächster Versand“ prüfen.
-- [ ] Mail-Vorlage kopieren, Vereinsname und Anschrift eintragen und in den Einstellungen auswählen.
+- [ ] Vereinsname und Anschrift in `static/mail/layout.jinja` eintragen.
 - [ ] Mit „Test-Email“ eine Mail an sich selbst schicken und im Versandprotokoll nachsehen.
 - [ ] „Einstellungen“ → „Benachrichtigungen“: „Admin-Adressen“ eintragen, Mails bei Schwärzung und Aufbuchung nach Wunsch einschalten.
 - [ ] Bei QR-Code: IBAN und Empfänger eintragen. Den Code mit einer Banking-App scannen, ohne zu überweisen, und Empfänger, IBAN, Betrag und Verwendungszweck vergleichen.

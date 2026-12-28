@@ -20,6 +20,8 @@ _STANDARDFARBEN = {
     "primary_secondary": "#D8D2EE",
     "text_dark": "#2A2737",
     "text_light": "#F7F5FC",
+    "bs_success": "#5E8C6A",
+    "bs_danger": "#B85C5C",
 }
 
 

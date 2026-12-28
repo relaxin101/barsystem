@@ -257,7 +257,7 @@ def _fehler_melden(mails):
         jetzt = utcnow()
         for adresse in einstellung("ADMIN_ADRESSEN"):
             einreihen("admin", adresse, "Admin", f"Aussendung fehlgeschlagen: {mail.betreff}", {
-                "nachricht": nachricht, "vorlage": "jinja:standard.html", "guthaben": None,
+                "nachricht": nachricht, "vorlage": "jinja:aussendung_fehlgeschlagen.html", "guthaben": None,
             }, erstellt_am=jetzt)
     db.session.commit()
 

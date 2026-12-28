@@ -48,7 +48,7 @@ def test_kauf_meldet_die_schwaerzung_genau_einmal(client, db, knapp, artikel):
     (art, daten), = _mails()
     assert art == "schwaerzung"
     assert daten["guthaben"] == "€ -11,00"
-    assert daten["vorlage"] == "jinja:standard.html"
+    assert daten["vorlage"] == "jinja:schwaerzung.html"
 
 
 def test_buchung_wartet_nicht_auf_den_mailserver(client, db, knapp, artikel):

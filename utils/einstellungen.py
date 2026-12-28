@@ -85,7 +85,7 @@ DEFINITIONEN = {d.key: d for d in (
     ),
     Definition(
         "VORLAGE_SCHWAERZUNG", "Vorlage bei Schwärzung", GRUPPE_BENACHRICHTIGUNGEN, typ="vorlage",
-        standard="jinja:standard.html",
+        standard="jinja:schwaerzung.html",
     ),
     Definition(
         "MAIL_BEI_AUFBUCHUNG", "Mail bei Aufbuchung", GRUPPE_BENACHRICHTIGUNGEN, typ="ja_nein", standard=0,
@@ -93,7 +93,7 @@ DEFINITIONEN = {d.key: d for d in (
     ),
     Definition(
         "VORLAGE_AUFBUCHUNG", "Vorlage bei Aufbuchung", GRUPPE_BENACHRICHTIGUNGEN, typ="vorlage",
-        standard="jinja:standard.html",
+        standard="jinja:aufbuchung.html",
     ),
     Definition(
         "ADMIN_ADRESSEN", "Admin-Adressen", GRUPPE_BENACHRICHTIGUNGEN, typ="adressen",
