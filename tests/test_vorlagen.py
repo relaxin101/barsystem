@@ -79,6 +79,27 @@ def test_smtp_sendet_verschluesselt_und_nur_mit_jinja(smtp):
     assert "Dein aktuelles Guthaben" in mail.get_body(("html",)).get_content()
 
 
+@pytest.mark.parametrize("adresse", ["", "kassa@example.org"])
+def test_smtp_antworten_an(smtp, adresse):
+    speichern({"ANTWORT_ADRESSE": adresse}, "test")
+    _senden()
+    assert (smtp.send_message.call_args.args[0]["Reply-To"] or "") == adresse
+
+
+@pytest.mark.parametrize("adresse, erwartet", [("", None), ("kassa@example.org", {"email": "kassa@example.org"})])
+def test_brevo_antworten_an(brevo, adresse, erwartet):
+    speichern({"ANTWORT_ADRESSE": adresse}, "test")
+    _senden()
+    assert brevo.call_args.kwargs["json"].get("replyTo") == erwartet
+
+
+def test_antwort_adresse_wird_geprueft(app):
+    assert pruefen({"ANTWORT_ADRESSE": ""}) == {}
+    assert pruefen({"ANTWORT_ADRESSE": "kassa@example.org"}) == {}
+    for falsch in ("kein-at", "a@example.org, b@example.org", "a@example.org,"):
+        assert pruefen({"ANTWORT_ADRESSE": falsch})
+
+
 def test_smtp_ohne_verschluesselung_kein_passwort(smtp):
     smtp.has_extn.return_value = False
     with pytest.raises(NichtErreichbar, match="Verschlüsselung"):

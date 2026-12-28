@@ -126,6 +126,7 @@ def brevo_senden(betreff, adresse, name, inhalt):
     Wirft NichtErreichbar oder MailAbgelehnt. Bei jeder anderen Exception ist
     unklar, ob die Mail angekommen ist.
     """
+    antwort = einstellung("ANTWORT_ADRESSE")
     try:
         response = requests.post(
             url=f"{BREVO_API}/email",
@@ -138,6 +139,7 @@ def brevo_senden(betreff, adresse, name, inhalt):
                 },
                 "subject": betreff,
                 "to": [{"email": adresse, "name": name}],
+                **({"replyTo": {"email": antwort}} if antwort else {}),
                 **inhalt,
             },
         )

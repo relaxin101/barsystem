@@ -42,6 +42,8 @@ def _nachricht(betreff, adresse, name, text, html, qr_png):
     nachricht["Subject"] = betreff
     nachricht["From"] = Address(einstellung("BREVO_SENDER_NAME"), addr_spec=absender)
     nachricht["To"] = Address(name or "", addr_spec=adresse)
+    if antwort := einstellung("ANTWORT_ADRESSE"):
+        nachricht["Reply-To"] = Address(addr_spec=antwort)
     nachricht["Date"] = formatdate()
     nachricht["Message-ID"] = make_msgid(domain=absender.partition("@")[2])
     nachricht.set_content(text)

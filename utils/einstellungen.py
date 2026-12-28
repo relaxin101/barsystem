@@ -27,7 +27,7 @@ class Definition:
     key: str
     label: str
     gruppe: str
-    typ: str = "text"  # text, zahl, euro, regex, vorlage, ja_nein, adressen, iban
+    typ: str = "text"  # text, zahl, euro, regex, vorlage, ja_nein, adresse, adressen, iban
     standard: object = None
     superuser: bool = False
     minimum: int = None
@@ -65,6 +65,10 @@ DEFINITIONEN = {d.key: d for d in (
 
     Definition("BREVO_SENDER_MAIL", "Absender-Adresse", GRUPPE_AUSSENDUNGEN, superuser=True, hilfe="Bei Brevo muss sie freigeschaltet sein, bei SMTP zum Login passen."),
     Definition("BREVO_SENDER_NAME", "Absender-Name", GRUPPE_AUSSENDUNGEN, superuser=True),
+    Definition(
+        "ANTWORT_ADRESSE", "Antworten an", GRUPPE_AUSSENDUNGEN, typ="adresse", superuser=True,
+        hilfe="Hierhin gehen Antworten auf alle Mails. Leer heißt: an die Absender-Adresse.",
+    ),
     Definition(
         "BREVO_TEMPLATE", "Standard-Vorlage", GRUPPE_AUSSENDUNGEN, typ="vorlage", standard="jinja:standard.html",
         superuser=True, hilfe="Gilt für Aussendungen ohne eigene Vorlage.",
@@ -236,8 +240,9 @@ def _fehler_im_wert(definition, wert):
             return f"Der Betrag muss mindestens {definition.minimum} € sein."
     elif definition.typ == "iban" and wert and not iban_gueltig(wert):
         return "Diese IBAN stimmt nicht, bitte auf Tippfehler prüfen."
-    elif definition.typ == "adressen":
-        falsch = [a for a in adressen(wert) if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", a)]
+    elif definition.typ in ("adresse", "adressen"):
+        liste = adressen(wert) if definition.typ == "adressen" else [wert] if wert else []
+        falsch = [a for a in liste if not re.fullmatch(r"[^@\s,]+@[^@\s,]+\.[^@\s,]+", a)]
         if falsch:
             return f"Keine gültige E-Mail-Adresse: {', '.join(falsch)}"
     elif definition.typ == "ja_nein" and wert not in ("0", "1"):
