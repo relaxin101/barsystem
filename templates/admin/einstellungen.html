@@ -29,6 +29,14 @@
                       id="{{ d.key }}" name="{{ d.key }}" data-gespeichert="{{ feld.gespeichert }}">
                 <option value="{{ feld.wert }}">{{ vorlage_bezeichnung(feld.wert) }}</option>
               </select>
+              {% elif d.typ == 'ja_nein' %}
+              {# Eine leere Checkbox schickt der Browser nicht mit, daher das versteckte Feld #}
+              <div class="form-check form-switch flex-grow-1">
+                <input type="hidden" name="{{ d.key }}" value="{{ feld.wert or '0' }}" data-gespeichert="{{ feld.gespeichert or '0' }}">
+                <input class="form-check-input" type="checkbox" role="switch" id="{{ d.key }}"
+                       {% if feld.wert == '1' %}checked{% endif %}
+                       oninput="this.previousElementSibling.value = this.checked ? '1' : '0'">
+              </div>
               {% else %}
               <input
                 type="{{ 'number' if d.typ == 'zahl' else 'text' }}"

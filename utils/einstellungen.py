@@ -27,7 +27,7 @@ class Definition:
     key: str
     label: str
     gruppe: str
-    typ: str = "text"  # text, zahl, euro, regex, vorlage
+    typ: str = "text"  # text, zahl, euro, regex, vorlage, ja_nein
     standard: object = None
     superuser: bool = False
     minimum: int = None
@@ -39,6 +39,7 @@ MAX_EURO = 100000
 
 GRUPPE_ALLGEMEIN = "Allgemein"
 GRUPPE_AUSSENDUNGEN = "Aussendungen"
+GRUPPE_BENACHRICHTIGUNGEN = "Benachrichtigungen"
 GRUPPE_AUTO = "Auto-Aufbuchung"
 
 DEFINITIONEN = {d.key: d for d in (
@@ -70,6 +71,23 @@ DEFINITIONEN = {d.key: d for d in (
         "SMTP_MAILS_PRO_MINUTE", "SMTP: Mails pro Minute", GRUPPE_AUSSENDUNGEN, typ="zahl", standard=5,
         superuser=True, minimum=1, maximum=100,
         hilfe="Viele Mailserver sperren bei zu vielen Mails. Gilt nicht für die Brevo-API.",
+    ),
+
+    Definition(
+        "MAIL_BEI_SCHWAERZUNG", "Mail bei Schwärzung", GRUPPE_BENACHRICHTIGUNGEN, typ="ja_nein", standard=0,
+        hilfe="Einmal, sobald ein Mitglied geschwärzt wird.",
+    ),
+    Definition(
+        "VORLAGE_SCHWAERZUNG", "Vorlage bei Schwärzung", GRUPPE_BENACHRICHTIGUNGEN, typ="vorlage",
+        standard="jinja:standard.html",
+    ),
+    Definition(
+        "MAIL_BEI_AUFBUCHUNG", "Mail bei Aufbuchung", GRUPPE_BENACHRICHTIGUNGEN, typ="ja_nein", standard=0,
+        hilfe="Bei automatischen und manuellen Aufbuchungen, nicht beim Excel-Import.",
+    ),
+    Definition(
+        "VORLAGE_AUFBUCHUNG", "Vorlage bei Aufbuchung", GRUPPE_BENACHRICHTIGUNGEN, typ="vorlage",
+        standard="jinja:standard.html",
     ),
 
     Definition(
@@ -143,6 +161,8 @@ def einstellung(key):
     wert = rohwert(key)
     if definition.typ == "zahl":
         return int(wert) if wert else definition.standard
+    if definition.typ == "ja_nein":
+        return wert == "1"
     if definition.typ == "euro":
         return round(float(wert) * 100) if wert else None
     return wert
@@ -171,6 +191,8 @@ def _fehler_im_wert(definition, wert):
             return "Bitte einen Betrag eingeben, z. B. -50."
         if not abs(betrag) <= MAX_EURO:  # so herum fällt auch nan durch
             return f"Der Betrag muss zwischen -{MAX_EURO} und {MAX_EURO} liegen."
+    elif definition.typ == "ja_nein" and wert not in ("0", "1"):
+        return "Bitte 0 oder 1 angeben."
     elif definition.typ == "vorlage":
         try:
             vorlagen.zerlegen(wert)

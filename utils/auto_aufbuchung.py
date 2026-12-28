@@ -8,7 +8,8 @@ from html.parser import HTMLParser
 
 import config
 from models import Buchung, db
-from utils.admin import calc_blacklist, mitglied_sperren, suche_mitglied, parse_betrag_cents
+from utils.admin import mitglied_sperren, suche_mitglied, parse_betrag_cents
+from utils.benachrichtigung import guthaben_aendern
 from utils.einstellungen import einstellung
 from utils.zeit import utcnow
 
@@ -217,8 +218,7 @@ def _handle_message(mail, msg_id, konto_re, betrag_re):
     mitglied = mitglied_sperren(treffer[0].id)
 
     try:
-        mitglied.blacklist = calc_blacklist(mitglied, betrag_cents)
-        mitglied.guthaben += betrag_cents
+        guthaben_aendern(mitglied, betrag_cents, bestaetigen=True)
         buchung = Buchung(
             mitglied_id=mitglied.id,
             artikel_id=None,

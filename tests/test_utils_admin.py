@@ -75,6 +75,11 @@ class TestCalcBlacklist:
         m = Mitglied(name="T", guthaben=-100, schwaerzungs_grenze=500, blacklist=True)
         assert calc_blacklist(m, 200) is False  # -100 + 200 = 100 >= 0
 
+    def test_genau_null_hebt_die_schwaerzung_auf(self):
+        m = Mitglied(name="T", guthaben=-100, schwaerzungs_grenze=-50, blacklist=True)
+        assert calc_blacklist(m, 99) is True
+        assert calc_blacklist(m, 100) is False
+
     def test_exact_threshold_not_blacklisted(self):
         # 1000 - 500 = 500 == threshold → not blacklisted (strictly less than)
         m = Mitglied(name="T", guthaben=1000, schwaerzungs_grenze=500, blacklist=False)

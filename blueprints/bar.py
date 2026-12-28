@@ -4,7 +4,8 @@ from flask import Blueprint, render_template, request, redirect, url_for, flash,
 from sqlalchemy import or_, func, text, desc
 from models import db, Mitglied, Artikel, Buchung
 from datetime import timedelta
-from utils.admin import calc_blacklist, mitglied_sperren, suche_mitglied
+from utils.admin import mitglied_sperren, suche_mitglied
+from utils.benachrichtigung import guthaben_aendern
 from utils.einstellungen import einstellung
 from utils.zeit import utcnow
 
@@ -291,13 +292,11 @@ def buchen():
                 "success": False,
                 "message": message
             }), 400
-        else:
-            setattr(mitglied, "blacklist", calc_blacklist(mitglied, gesamtpreis))
 
         # -------------------------
         # Guthaben aktualisieren
         # -------------------------
-        mitglied.guthaben += gesamtpreis
+        guthaben_aendern(mitglied, gesamtpreis)
 
         # -------------------------
         # Buchungen anlegen

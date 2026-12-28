@@ -39,6 +39,10 @@ MAX_PRO_LAUF = 100
 AUFBEWAHRUNG = timedelta(days=90)
 
 
+def versand_eingerichtet():
+    return bool(config.SMTP_HOST or config.BREVO_SECRET)
+
+
 def einreihen(art, empfaenger, name, betreff, daten, erstellt_am=None):
     """Legt eine Mail in die Warteschlange. Der Aufrufer committet."""
     db.session.add(Mail(
@@ -128,7 +132,7 @@ def vorlage_waehlen(vorlage):
 def single_mail(subject, recipient_mail, recipient_name, message, amount,
                 verbrauch=None, gutschrift=None, abbuchung=None, template=None):
     """Sendet eine Mail über SMTP oder die Brevo-API. Fehler wie in brevo_senden."""
-    if not config.SMTP_HOST and not config.BREVO_SECRET:
+    if not versand_eingerichtet():
         raise NichtErreichbar("Kein Mailversand eingerichtet: SMTP_HOST oder BREVO_SECRET fehlt in der .env.")
 
     # Markup ist unser eigenes HTML. In Jinja-Vorlagen wird alles andere automatisch
@@ -230,11 +234,14 @@ def senden():
 # ---------------------------------------------------------------------------
 
 def protokoll(limit=100):
-    """Die letzten Versände, je eine Zeile mit den Anzahlen, und {id: Vorlage}."""
+    """Die letzten Versände, je eine Zeile mit den Anzahlen, und {id: Vorlage}.
+
+    limit gilt getrennt: Viele Benachrichtigungen verdrängen sonst die Aussendungen.
+    """
     def anzahl(*status):
         return func.sum(case((Mail.status.in_(status), 1), else_=0))
 
-    versaende = db.session.execute(
+    abfrage = (
         select(
             func.min(Mail.id).label("id"), Mail.art, Mail.erstellt_am, Mail.betreff,
             func.count().label("empfaenger"),
@@ -246,7 +253,12 @@ def protokoll(limit=100):
         .group_by(Mail.art, Mail.erstellt_am, Mail.betreff)
         .order_by(func.min(Mail.id).desc())
         .limit(limit)
-    ).all()
+    )
+    versaende = [
+        *db.session.execute(abfrage.where(Mail.art == "aussendung")),
+        *db.session.execute(abfrage.where(Mail.art != "aussendung")),
+    ]
+    versaende.sort(key=lambda v: v.id, reverse=True)
     erste = Mail.query.filter(Mail.id.in_([v.id for v in versaende]), Mail.daten.isnot(None))
     return versaende, {m.id: vorlagen.bezeichnung(json.loads(m.daten)["vorlage"]) for m in erste}
 

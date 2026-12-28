@@ -198,6 +198,14 @@ def test_protokoll_zaehlt_je_versand(auth_client, db):
     assert "keine E-Mail-Adresse" in html
 
 
+def test_benachrichtigungen_verdraengen_keine_aussendung(db):
+    _mail(db)
+    for _ in range(4):
+        _mail(db, art="aufbuchung")
+    versaende, _ = protokoll(limit=3)
+    assert [v.art for v in versaende] == ["aufbuchung"] * 3 + ["aussendung"]
+
+
 def test_protokoll_nur_mit_anmeldung(client, db):
     mail = _mail(db)
     assert client.get(f"/admin/aussendungen/protokoll/{mail.id}").status_code == 302
