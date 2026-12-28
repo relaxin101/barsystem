@@ -48,6 +48,13 @@ STATUS = {
 }
 
 
+def _tage(data, minimum):
+    """Zeitraum für die Konsumenten. 0 steht für die geschwärzten Mitglieder."""
+    wert = data.get("days")
+    tage = minimum if wert in (None, "") else int(wert)
+    return tage if tage == 0 else max(tage, minimum)
+
+
 def _formularwert(zeitpunkt):
     """Ortszeit im Format von <input type="datetime-local">."""
     return zeitpunkt.astimezone(LOCAL_TZ).strftime("%Y-%m-%dT%H:%M") if zeitpunkt else ""
@@ -120,7 +127,7 @@ def send_aussendung():
     data = request.get_json()
     subject = (data.get("subject") or "").strip()
     message = (data.get("message") or "").strip()
-    days = int(data.get("days") or 7)
+    days = _tage(data, 1)
     alle_mitglieder = bool(data.get("alle_mitglieder", False))
     test_receiver = (data.get("test_receiver") or "").strip()
     vorlage = data.get("vorlage") or ""
@@ -182,12 +189,7 @@ def _formular_uebernehmen(a, data):
     a.frequenz = frequenz
     a.next_run = next_run
     a.alle_mitglieder = bool(data.get("alle_mitglieder", False))
-
-    interval = intervall_tage(frequenz)
-    days = int(data.get("days") or interval)
-    if not a.alle_mitglieder and days < interval:
-        days = interval
-    a.member_days = days
+    a.member_days = _tage(data, intervall_tage(frequenz))
 
     a.mail_vorlage = vorlage if vorlage_art == "jinja" else None
     a.brevo_template = vorlage if vorlage_art == "brevo" else None
@@ -301,7 +303,7 @@ def get_aussendung(id):
 def send_preview():
     data = request.get_json()
     alle = bool(data.get("alle_mitglieder", False))
-    days = int(data.get("days") or 7)
+    days = _tage(data, 1)
 
     return jsonify({"success": True, "count": anzahl_mit_adresse(alle, days)})
 

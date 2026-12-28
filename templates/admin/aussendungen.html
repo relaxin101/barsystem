@@ -81,6 +81,13 @@
                 Alle aktiven Mitglieder
               </label>
             </div>
+            <div class="form-check">
+              <input class="form-check-input" type="radio" name="f-empfaenger"
+                     id="f-empf-geschwaerzt" value="geschwaerzt">
+              <label class="form-check-label" for="f-empf-geschwaerzt">
+                Geschwärzte Mitglieder
+              </label>
+            </div>
           </div>
         </div>
 
@@ -129,6 +136,8 @@
             <td>
               {% if a.alle_mitglieder %}
                 Alle aktiven Mitglieder
+              {% elif not a.member_days %}
+                Geschwärzte Mitglieder
               {% else %}
                 Konsumenten ({{ a.member_days }} Tage)
               {% endif %}
@@ -266,6 +275,7 @@ document.addEventListener("DOMContentLoaded", function () {
   var fResetBtn     = document.getElementById("form-reset-btn");
   var fFormTitle    = document.getElementById("form-title");
   var fEmpfAlle     = document.getElementById("f-empf-alle");
+  var fEmpfSchwarz  = document.getElementById("f-empf-geschwaerzt");
   var fEmpfKons     = document.getElementById("f-empf-konsumenten");
   var fVorlage      = document.getElementById("f-vorlage");
 
@@ -290,7 +300,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
   async function rhythmusGeaendert() {
     zeigeRhythmus();
-    if (!fEmpfAlle.checked) { fDays.value = intervallTage(); }
+    if (fEmpfKons.checked) { fDays.value = intervallTage(); }
     updateDaysHint();
     var res = await fetch("/admin/aussendungen/termin?frequenz=" + encodeURIComponent(frequenz()));
     fNextRun.value = (await res.json()).next_run;
@@ -301,12 +311,17 @@ document.addEventListener("DOMContentLoaded", function () {
     feld.addEventListener("change", rhythmusGeaendert);
   });
 
+  /* 0 Tage heißt: geschwärzte Mitglieder */
+  function empfaengerTage() {
+    return fEmpfSchwarz.checked ? 0 : parseInt(fDays.value) || intervallTage();
+  }
+
   /* ── Tage-Hinweis aktualisieren ── */
   function updateDaysHint() {
     var interval = intervallTage();
     var days = parseInt(fDays.value) || interval;
     fDaysLabel.textContent = days;
-    if (!fEmpfAlle.checked && days < interval) {
+    if (fEmpfKons.checked && days < interval) {
       fDays.value = interval;
       fDaysHint.textContent = "Muss ≥ Intervall (" + interval + " Tage) sein";
       fDaysHint.className = "text-warning small";
@@ -319,7 +334,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
   fDays.addEventListener("change", function () {
     var interval = intervallTage();
-    if (parseInt(fDays.value) < interval && !fEmpfAlle.checked) {
+    if (parseInt(fDays.value) < interval && fEmpfKons.checked) {
       fDays.value = interval;
     }
     updateDaysHint();
@@ -328,7 +343,7 @@ document.addEventListener("DOMContentLoaded", function () {
   /* ── Empfänger-Radiobuttons ── */
   document.querySelectorAll('input[name="f-empfaenger"]').forEach(function (r) {
     r.addEventListener("change", function () {
-      fDaysWrap.style.display = fEmpfAlle.checked ? "none" : "";
+      fDaysWrap.style.display = fEmpfKons.checked ? "" : "none";
       updateDaysHint();
     });
   });
@@ -356,7 +371,7 @@ document.addEventListener("DOMContentLoaded", function () {
       return;
     }
     var alle    = fEmpfAlle.checked;
-    var days    = parseInt(fDays.value) || intervallTage();
+    var days    = empfaengerTage();
     var test    = fTestReceiver.value.trim();
     var tpl     = fVorlage.value;
 
@@ -436,7 +451,7 @@ document.addEventListener("DOMContentLoaded", function () {
       return;
     }
     var alle     = fEmpfAlle.checked;
-    var days     = parseInt(fDays.value) || intervallTage();
+    var days     = empfaengerTage();
     var tpl      = fVorlage.value;
 
     var payload = {
@@ -531,11 +546,14 @@ document.addEventListener("DOMContentLoaded", function () {
       fRhythmusZahl[a.rhythmus].value = a.rhythmus_zahl;
       fNextRun.value  = a.next_run;
       zeigeRhythmus();
-      fDays.value     = a.member_days;
+      fDays.value     = a.member_days || intervallTage();
       setVorlage(fVorlage, a.vorlage);
 
       if (a.alle_mitglieder) {
         fEmpfAlle.checked = true;
+        fDaysWrap.style.display = "none";
+      } else if (a.member_days === 0) {
+        fEmpfSchwarz.checked = true;
         fDaysWrap.style.display = "none";
       } else {
         fEmpfKons.checked = true;

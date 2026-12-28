@@ -161,3 +161,27 @@ def test_testmail_meldet_den_fehler(auth_client, db):
 
     assert data == {"success": False, "message": "Fehler beim Senden: Brevo 401: nein"}
     assert Mail.query.count() == 0
+
+
+def test_erinnerung_an_geschwaerzte_mitglieder(auth_client, db):
+    db.session.add_all([
+        Mitglied(name="Schwarz", email="s@example.com", aktiv=True, guthaben=-500, blacklist=True),
+        Mitglied(name="Frei", email="f@example.com", aktiv=True, guthaben=500),
+    ])
+    db.session.commit()
+
+    formular = {"alle_mitglieder": False, "days": 0}
+    assert auth_client.post("/admin/aussendungen/send_preview", json=formular).get_json()["count"] == 1
+    assert _speichern(auth_client, frequenz="monat:30", **formular)["success"] is True
+    assert "Geschwärzte Mitglieder" in auth_client.get("/admin/aussendungen/").get_data(as_text=True)
+
+    a = Aussendung.query.one()
+    assert a.member_days == 0
+    auth_client.post(f"/admin/aussendungen/run/{a.id}")
+    assert [m.empfaenger_name for m in Mail.query] == ["Schwarz"]
+
+
+def test_konsumenten_mindestens_ein_intervall(auth_client, db):
+    _speichern(auth_client, frequenz="14", alle_mitglieder=False, days=3)
+    _speichern(auth_client, frequenz="14", alle_mitglieder=False, days="")
+    assert [a.member_days for a in Aussendung.query] == [14, 14]
