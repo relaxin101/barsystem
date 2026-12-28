@@ -11,6 +11,7 @@ from utils.brevo import brevo_vorlagen
 from utils.mails import (
     anzahl_mit_adresse,
     aussendung_einreihen,
+    einreihen_fehlgeschlagen,
     protokoll,
     single_mail,
     versand_einreihen,
@@ -319,7 +320,10 @@ def cronjob(app):
                     a.next_run = naechster_termin(a.frequenz, a.next_run, utcnow())
                     aussendung_einreihen(a)
                 db.session.commit()
-            except Exception:
-                # Eine kaputte Aussendung darf die anderen nicht aufhalten
+            except Exception as e:
+                # Eine kaputte Aussendung darf die anderen nicht aufhalten. Sie wartet auf
+                # den nächsten Termin, sonst käme die Meldung jede Minute.
                 db.session.rollback()
                 current_app.logger.exception("Aussendung #%s fehlgeschlagen", a.id)
+                a.next_run = naechster_termin(a.frequenz, a.next_run or utcnow(), utcnow())
+                einreihen_fehlgeschlagen(a, e)

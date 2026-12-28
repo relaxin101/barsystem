@@ -7,6 +7,7 @@ import pytest
 from blueprints.admin.aussendungen import cronjob
 from models import Aussendung, Mail, Mitglied
 from utils.brevo import MailAbgelehnt
+from utils.einstellungen import speichern
 from utils.zeit import LOCAL_TZ, utcnow
 
 
@@ -52,6 +53,18 @@ def test_ohne_termin_wird_nur_geplant(app, db):
     assert Mail.query.count() == 0
     db.session.refresh(a)
     assert a.next_run > utcnow()
+
+
+def test_fehler_beim_einreihen_wird_einmal_gemeldet(app, db):
+    speichern({"ADMIN_ADRESSEN": "admin@example.com"}, "test")
+    a = _aussendung(db, next_run=utcnow() - timedelta(minutes=1))
+    with patch("blueprints.admin.aussendungen.aussendung_einreihen", side_effect=RuntimeError("kaputt")):
+        cronjob(app)
+        cronjob(app)
+
+    assert [(m.art, m.status) for m in Mail.query.order_by(Mail.id)] == [("aussendung", "fehler"), ("admin", "offen")]
+    assert "kaputt" in Mail.query.filter_by(art="aussendung").one().fehler
+    assert db.session.get(Aussendung, a.id).next_run > utcnow()
 
 
 def test_fehler_bei_einer_aussendung_haelt_die_naechste_nicht_auf(app, db, caplog):

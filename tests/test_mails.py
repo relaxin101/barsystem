@@ -7,6 +7,7 @@ import pytest
 
 from models import Artikel, Buchung, Mail, Mitglied
 from utils.brevo import MailAbgelehnt, NichtErreichbar, SpaeterNochmal
+from utils.einstellungen import pruefen, speichern
 from utils.mails import einreihen, empfaenger_abfrage, protokoll, senden, versand_einreihen
 from utils.zeit import utcnow
 
@@ -209,3 +210,67 @@ def test_benachrichtigungen_verdraengen_keine_aussendung(db):
 def test_protokoll_nur_mit_anmeldung(client, db):
     mail = _mail(db)
     assert client.get(f"/admin/aussendungen/protokoll/{mail.id}").status_code == 302
+
+
+@pytest.fixture()
+def admins(app):
+    speichern({"ADMIN_ADRESSEN": "eins@example.com, zwei@example.com,eins@example.com"}, "test")
+
+
+def _aussendung_an(db, anzahl):
+    db.session.add_all([Mitglied(name=f"M{i}", email=f"m{i}@example.com", guthaben=0, aktiv=True) for i in range(anzahl)])
+    versand_einreihen("Info", "Text", True, 0, None)
+    db.session.commit()
+
+
+def _admin_mails():
+    return Mail.query.filter_by(art="admin").order_by(Mail.id).all()
+
+
+def test_admins_bekommen_eine_mail_je_fehlgeschlagener_aussendung(db, admins, monkeypatch):
+    monkeypatch.setattr("utils.mails.MAX_PRO_LAUF", 2)
+    _aussendung_an(db, 3)
+    with patch("utils.mails.single_mail", side_effect=[MailAbgelehnt("nein"), None, None]):
+        senden()
+        assert _admin_mails() == []  # eine Mail wartet noch
+        senden()
+
+    assert [m.empfaenger for m in _admin_mails()] == ["eins@example.com", "zwei@example.com"]
+    nachricht = json.loads(_admin_mails()[0].daten)["nachricht"]
+    assert "Gesendet: 2\nFehlgeschlagen: 1\n" in nachricht
+
+    # Auch die Admin-Mail scheitert: das löst keine weitere aus, eine kaputte Adresse hält die andere nicht auf
+    with patch("utils.mails.single_mail", side_effect=[MailAbgelehnt("nein"), None]):
+        senden()
+        senden()
+    assert [m.status for m in _admin_mails()] == ["fehler", "gesendet"]
+
+
+def test_admins_erfahren_von_verfallenen_mails(db, admins):
+    _aussendung_an(db, 2)
+    Mail.query.update({"erstellt_am": utcnow() - timedelta(hours=25)})
+    db.session.commit()
+    with patch("utils.mails.single_mail"):
+        senden()
+        senden()
+    assert len(_admin_mails()) == 2
+
+
+def test_ohne_fehler_keine_admin_mail(db, admins):
+    _aussendung_an(db, 2)
+    with patch("utils.mails.single_mail"):
+        senden()
+    assert _admin_mails() == []
+
+
+def test_fehlgeschlagene_benachrichtigung_steht_nur_im_protokoll(db, admins):
+    _mail(db, art="schwaerzung")
+    with patch("utils.mails.single_mail", side_effect=MailAbgelehnt("nein")):
+        senden()
+    assert _admin_mails() == []
+
+
+def test_admin_adressen_werden_geprueft(app):
+    assert pruefen({"ADMIN_ADRESSEN": "a@example.com, b@example.com"}) == {}
+    assert pruefen({"ADMIN_ADRESSEN": ""}) == {}
+    assert "kein-at" in pruefen({"ADMIN_ADRESSEN": "a@example.com, kein-at"})["ADMIN_ADRESSEN"]

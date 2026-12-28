@@ -9,10 +9,11 @@ Prozess ab, ist sie danach "unklar" und geht nicht noch einmal raus.
 import json
 import logging
 import re
+from collections import Counter
 from datetime import timedelta
 
 from markupsafe import Markup, escape
-from sqlalchemy import case, func, select
+from sqlalchemy import and_, case, func, or_, select
 
 import config
 from models import db, Buchung, Mail, Mitglied
@@ -28,7 +29,7 @@ from utils.brevo import (
 )
 from utils.einstellungen import einstellung
 from utils.smtp import smtp_senden
-from utils.zeit import utcnow
+from utils.zeit import LOCAL_TZ, utcnow
 
 logger = logging.getLogger(__name__)
 
@@ -191,22 +192,66 @@ def _zustellen(mail):
 
 def _aufraeumen():
     """Reste eines abgebrochenen Laufs, verfallene Mails und alte Personendaten."""
-    # Es läuft immer nur ein Scheduler: Was hier noch "laeuft", gehört zu keinem Versand mehr
-    Mail.query.filter_by(status="laeuft").update({
-        "status": "unklar", "fehler": "Versand abgebrochen, ungewiss ob angekommen.",
-    })
-    Mail.query.filter(Mail.status == "offen", Mail.erstellt_am < utcnow() - MAX_ALTER).update({
-        "status": "verworfen", "fehler": "Nach 24 Stunden nicht gesendet, verworfen.",
-    })
+    liegen_geblieben = Mail.query.filter(or_(
+        # Es läuft immer nur ein Scheduler: Was hier noch "laeuft", gehört zu keinem Versand mehr
+        Mail.status == "laeuft",
+        and_(Mail.status == "offen", Mail.erstellt_am < utcnow() - MAX_ALTER),
+    )).all()
+    for mail in liegen_geblieben:
+        if mail.status == "laeuft":
+            mail.status, mail.fehler = "unklar", "Versand abgebrochen, ungewiss ob angekommen."
+        else:
+            mail.status, mail.fehler = "verworfen", "Nach 24 Stunden nicht gesendet, verworfen."
+
     for mail in Mail.query.filter(Mail.daten.isnot(None), Mail.erstellt_am < utcnow() - AUFBEWAHRUNG):
         mail.empfaenger = mail.empfaenger_name = mail.daten = None
         mail.fehler = re.sub(r"\S+@\S+", "[Adresse entfernt]", mail.fehler) if mail.fehler else None
     db.session.commit()
+    return liegen_geblieben
+
+
+def _fehler_melden(mails):
+    """Schreibt den Admins, wenn eine Aussendung abgeschlossen ist und Fehler hatte.
+
+    mails: alle Mails, die dieser Lauf abgeschlossen hat. Nur Aussendungen lösen
+    eine Meldung aus, eine fehlgeschlagene Admin-Mail also nie die nächste.
+    """
+    versaende = {(m.erstellt_am, m.betreff): m for m in mails if m.art == "aussendung"}
+    for mail in versaende.values():
+        status = Counter(m.status for m in versand_von(mail))
+        fehler = status["fehler"] + status["unklar"] + status["verworfen"]
+        if not fehler or status["offen"]:
+            continue
+        nachricht = (
+            f"Die Aussendung \"{mail.betreff}\" vom {mail.erstellt_am.astimezone(LOCAL_TZ):%d.%m.%Y %H:%M} "
+            f"ist nicht überall angekommen.\n\n"
+            f"Gesendet: {status['gesendet']}\nFehlgeschlagen: {status['fehler'] + status['verworfen']}\n"
+            f"Unklar: {status['unklar']}\nOhne E-Mail-Adresse: {status['ohne_adresse']}\n\n"
+            f"Details stehen im Adminpanel unter Aussendungen, Versandprotokoll."
+        )
+        jetzt = utcnow()
+        for adresse in einstellung("ADMIN_ADRESSEN"):
+            einreihen("admin", adresse, "Admin", f"Aussendung fehlgeschlagen: {mail.betreff}", {
+                "nachricht": nachricht, "vorlage": "jinja:standard.html", "guthaben": None,
+                "verbrauch": None, "gutschrift": None, "abbuchung": None,
+            }, erstellt_am=jetzt)
+    db.session.commit()
+
+
+def einreihen_fehlgeschlagen(aussendung, fehler):
+    """Die Aussendung kam gar nicht in die Warteschlange: im Protokoll zeigen und den Admins melden."""
+    mail = Mail(
+        art="aussendung", erstellt_am=utcnow(), status="fehler", betreff=aussendung.subject,
+        daten=json.dumps({"nachricht": aussendung.message, "vorlage": ""}, ensure_ascii=False),
+        fehler=f"Versand nicht gestartet, bitte prüfen und von Hand senden: {str(fehler)[:300]}",
+    )
+    db.session.add(mail)
+    _fehler_melden([mail])
 
 
 def senden():
     """Sendet die offenen Mails."""
-    _aufraeumen()
+    abgeschlossen = _aufraeumen()
     limit = einstellung("SMTP_MAILS_PRO_MINUTE") if config.SMTP_HOST else MAX_PRO_LAUF
     # Zuerst, was noch keinen Fehlversuch hat: Vorerst abgelehnte Mails halten sonst alle auf.
     # Benachrichtigungen warten nicht hinter einer großen Aussendung.
@@ -227,6 +272,8 @@ def senden():
         db.session.commit()
         if not erreichbar:
             break  # nächster Versuch beim nächsten Lauf
+        abgeschlossen.append(mail)
+    _fehler_melden(abgeschlossen)
 
 
 # ---------------------------------------------------------------------------

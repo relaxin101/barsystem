@@ -27,7 +27,7 @@ class Definition:
     key: str
     label: str
     gruppe: str
-    typ: str = "text"  # text, zahl, euro, regex, vorlage, ja_nein
+    typ: str = "text"  # text, zahl, euro, regex, vorlage, ja_nein, adressen
     standard: object = None
     superuser: bool = False
     minimum: int = None
@@ -88,6 +88,10 @@ DEFINITIONEN = {d.key: d for d in (
     Definition(
         "VORLAGE_AUFBUCHUNG", "Vorlage bei Aufbuchung", GRUPPE_BENACHRICHTIGUNGEN, typ="vorlage",
         standard="jinja:standard.html",
+    ),
+    Definition(
+        "ADMIN_ADRESSEN", "Admin-Adressen", GRUPPE_BENACHRICHTIGUNGEN, typ="adressen",
+        hilfe="Bekommen eine Mail, wenn eine Aussendung fehlschlägt. Mehrere mit Komma trennen, leer heißt: keine Mail.",
     ),
 
     Definition(
@@ -163,6 +167,8 @@ def einstellung(key):
         return int(wert) if wert else definition.standard
     if definition.typ == "ja_nein":
         return wert == "1"
+    if definition.typ == "adressen":
+        return adressen(wert)
     if definition.typ == "euro":
         return round(float(wert) * 100) if wert else None
     return wert
@@ -172,6 +178,11 @@ def quelle(key):
     if key in _db_werte():
         return "geändert"
     return ".env" if key in os.environ else "Standard"
+
+
+def adressen(wert):
+    """"a@x.at, b@x.at" -> Liste ohne Leerzeichen und Doppelte."""
+    return list(dict.fromkeys(a.strip() for a in wert.split(",") if a.strip()))
 
 
 def _fehler_im_wert(definition, wert):
@@ -191,6 +202,10 @@ def _fehler_im_wert(definition, wert):
             return "Bitte einen Betrag eingeben, z. B. -50."
         if not abs(betrag) <= MAX_EURO:  # so herum fällt auch nan durch
             return f"Der Betrag muss zwischen -{MAX_EURO} und {MAX_EURO} liegen."
+    elif definition.typ == "adressen":
+        falsch = [a for a in adressen(wert) if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", a)]
+        if falsch:
+            return f"Keine gültige E-Mail-Adresse: {', '.join(falsch)}"
     elif definition.typ == "ja_nein" and wert not in ("0", "1"):
         return "Bitte 0 oder 1 angeben."
     elif definition.typ == "vorlage":

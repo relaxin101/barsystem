@@ -8,7 +8,9 @@
     <h1 style="margin-top:0;font-size:22px;">{{ params.title }}</h1>
     <p>Hallo {{ params.name }},</p>
     <p>{{ params.message }}</p>
+    {% if params.amount %}
     <p>Dein aktuelles Guthaben: <strong>{{ params.amount }}</strong></p>
+    {% endif %}
     {% if params.verbrauch %}
     <p>Eingezahlt: {{ params.gutschrift }}<br>Verbraucht: {{ params.abbuchung }}</p>
     {{ params.verbrauch }}
