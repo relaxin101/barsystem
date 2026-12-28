@@ -157,6 +157,30 @@
           {% endfor %}
     {% endcall %}
   </div>
+
+  <!-- ===== PROTOKOLL ===== -->
+  <h4 class="mt-4">Versandprotokoll</h4>
+  <p class="text-muted">Die letzten 100 Versände. Texte und Empfänger werden nach 90 Tagen gelöscht.</p>
+  <div class="card">
+    {% call tabelle(
+      "protokoll-tabelle",
+      ["Ausgelöst", "Art", "Betreff", "Empfänger", "Gesendet", "Wartet", "Fehler", "Ohne Adresse"],
+      suche="Protokoll durchsuchen...", hoehe="60vh", leer="Noch nichts verschickt."
+    ) %}
+          {% for v in protokoll %}
+          <tr data-href="{{ url_for('admin.aussendungen.versand_details', mail_id=v.id) }}">
+            <td data-wert="{{ v.erstellt_am.isoformat() }}">{{ v.erstellt_am|local_time }}</td>
+            <td>{{ arten[v.art] }}</td>
+            <td>{{ v.betreff }}</td>
+            <td>{{ v.empfaenger }}</td>
+            <td>{{ v.gesendet }}</td>
+            <td>{{ v.offen }}</td>
+            <td{% if v.fehler %} class="text-danger fw-bold"{% endif %}>{{ v.fehler }}</td>
+            <td>{{ v.ohne_adresse }}</td>
+          </tr>
+          {% endfor %}
+    {% endcall %}
+  </div>
 </div>
 
 <!-- ===== BESTÄTIGUNGS-MODAL ===== -->

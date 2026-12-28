@@ -7,7 +7,7 @@ import pytest
 
 from models import Artikel, Buchung, Mail, Mitglied
 from utils.brevo import MailAbgelehnt, NichtErreichbar
-from utils.mails import einreihen, empfaenger_abfrage, senden, versand_einreihen
+from utils.mails import einreihen, empfaenger_abfrage, protokoll, senden, versand_einreihen
 from utils.zeit import utcnow
 
 DATEN = {
@@ -151,3 +151,42 @@ def test_versand_haelt_die_werte_je_mitglied_fest(db, artikel):
     assert [d["abbuchung"] for d in daten] == ["€ 4,00", "€ 2,00"]
     assert all("Test Bier" in d["verbrauch"] for d in daten)
     assert mails[0].erstellt_am == mails[1].erstellt_am
+
+
+def test_personendaten_verschwinden_nach_90_tagen(db):
+    alt = _mail(db, status="fehler", fehler="550 a@example.com unbekannt", erstellt_am=utcnow() - timedelta(days=91))
+    neu = _mail(db, status="gesendet", erstellt_am=utcnow() - timedelta(days=89))
+    senden()
+
+    assert (alt.empfaenger, alt.empfaenger_name, alt.daten) == (None, None, None)
+    assert alt.fehler == "550 [Adresse entfernt] unbekannt"
+    assert (alt.betreff, alt.status) == ("Betreff", "fehler")
+    assert neu.empfaenger == "a@example.com"
+
+
+def test_protokoll_zaehlt_je_versand(auth_client, db):
+    db.session.add_all(
+        [Mitglied(name=f"M{i}", email=f"m{i}@example.com", guthaben=0, aktiv=True) for i in range(4)]
+        + [Mitglied(name="Ohne", guthaben=0, aktiv=True)]
+    )
+    versand_einreihen("Erste", "Text <b>eins</b>", True, 0, None)
+    versand_einreihen("Zweite", "Text zwei", True, 0, None)
+    db.session.commit()
+    for mail, status in zip(Mail.query.filter_by(betreff="Erste").order_by(Mail.id), ("gesendet", "fehler", "unklar")):
+        mail.status = status
+    db.session.commit()
+
+    zweite, erste = protokoll()
+    assert zweite.betreff == "Zweite"
+    assert (erste.empfaenger, erste.gesendet, erste.fehler, erste.offen, erste.ohne_adresse) == (5, 1, 2, 1, 1)
+
+    assert "Erste" in auth_client.get("/admin/aussendungen/").get_data(as_text=True)
+    html = auth_client.get(f"/admin/aussendungen/protokoll/{erste.id}").get_data(as_text=True)
+    assert "Text &lt;b&gt;eins&lt;/b&gt;" in html
+    assert "m3@example.com" in html
+    assert "keine E-Mail-Adresse" in html
+
+
+def test_protokoll_nur_mit_anmeldung(client, db):
+    mail = _mail(db)
+    assert client.get(f"/admin/aussendungen/protokoll/{mail.id}").status_code == 302

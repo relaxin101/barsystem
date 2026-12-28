@@ -1,10 +1,12 @@
+import json
+
 from flask import Blueprint, current_app, render_template, request, jsonify
 from flask_login import login_required
 
-from models import db, Aussendung
+from models import db, Aussendung, Mail
 from utils.brevo import single_mail
 from utils.einstellungen import einstellung
-from utils.mails import anzahl_mit_adresse, aussendung_einreihen, versand_einreihen
+from utils.mails import anzahl_mit_adresse, aussendung_einreihen, protokoll, versand_einreihen, versand_von
 from utils.rhythmus import (
     MAX_TAGE,
     WOCHENTAGE,
@@ -18,6 +20,22 @@ from utils.rhythmus import (
 from utils.zeit import LOCAL_TZ, parse_local, utcnow
 
 aussendungen_bp = Blueprint("aussendungen", __name__, url_prefix="/aussendungen")
+
+ARTEN = {
+    "aussendung": "Aussendung",
+    "schwaerzung": "Schwärzung",
+    "aufbuchung": "Aufbuchung",
+    "admin": "Admin",
+}
+STATUS = {
+    "offen": "wartet",
+    "laeuft": "wird gesendet",
+    "gesendet": "gesendet",
+    "fehler": "fehlgeschlagen",
+    "unklar": "unklar",
+    "ohne_adresse": "keine E-Mail-Adresse",
+    "verworfen": "verworfen",
+}
 
 
 def _formularwert(zeitpunkt):
@@ -33,11 +51,28 @@ def index():
     return render_template(
         "admin/aussendungen.html",
         aussendungen=alle,
+        protokoll=protokoll(),
+        arten=ARTEN,
         brevo_template_default=einstellung("BREVO_TEMPLATE"),
         rhythmus_text=rhythmus_text,
         wochentage=WOCHENTAGE,
         max_tage=MAX_TAGE,
         erster_termin=_formularwert(erster_termin("7", utcnow())),
+    )
+
+
+# Ein Versand aus dem Protokoll
+@aussendungen_bp.route("/protokoll/<int:mail_id>", methods=["GET"])
+@login_required
+def versand_details(mail_id):
+    mail = Mail.query.get_or_404(mail_id)
+    return render_template(
+        "admin/versand.html",
+        mail=mail,
+        nachricht=json.loads(mail.daten)["nachricht"] if mail.daten else None,
+        mails=versand_von(mail),
+        arten=ARTEN,
+        status=STATUS,
     )
 
 

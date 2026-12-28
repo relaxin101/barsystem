@@ -8,9 +8,10 @@ Prozess ab, ist sie danach "unklar" und geht nicht noch einmal raus.
 
 import json
 import logging
+import re
 from datetime import timedelta
 
-from sqlalchemy import select
+from sqlalchemy import case, func, select
 
 from models import db, Buchung, Mail, Mitglied
 from utils.brevo import MailAbgelehnt, NichtErreichbar, _eur, _get_summen, _get_verbrauch, single_mail
@@ -21,6 +22,8 @@ logger = logging.getLogger(__name__)
 # Ältere offene Mails verfallen, z. B. nach dem Einspielen eines Datenbank-Dumps
 MAX_ALTER = timedelta(hours=24)
 MAX_PRO_LAUF = 100
+# Danach bleiben nur Betreff, Status und Anzahl
+AUFBEWAHRUNG = timedelta(days=90)
 
 
 def einreihen(art, empfaenger, name, betreff, daten, erstellt_am=None):
@@ -122,7 +125,7 @@ def _zustellen(mail):
 
 
 def _aufraeumen():
-    """Reste eines abgebrochenen Laufs und verfallene Mails."""
+    """Reste eines abgebrochenen Laufs, verfallene Mails und alte Personendaten."""
     # Es läuft immer nur ein Scheduler: Was hier noch "laeuft", gehört zu keinem Versand mehr
     Mail.query.filter_by(status="laeuft").update({
         "status": "unklar", "fehler": "Versand abgebrochen, ungewiss ob angekommen.",
@@ -130,6 +133,9 @@ def _aufraeumen():
     Mail.query.filter(Mail.status == "offen", Mail.erstellt_am < utcnow() - MAX_ALTER).update({
         "status": "verworfen", "fehler": "Nach 24 Stunden nicht gesendet, verworfen.",
     })
+    for mail in Mail.query.filter(Mail.daten.isnot(None), Mail.erstellt_am < utcnow() - AUFBEWAHRUNG):
+        mail.empfaenger = mail.empfaenger_name = mail.daten = None
+        mail.fehler = re.sub(r"\S+@\S+", "[Adresse entfernt]", mail.fehler) if mail.fehler else None
     db.session.commit()
 
 
@@ -154,6 +160,37 @@ def senden():
         db.session.commit()
         if not erreichbar:
             break  # nächster Versuch beim nächsten Lauf
+
+
+# ---------------------------------------------------------------------------
+# Protokoll
+# ---------------------------------------------------------------------------
+
+def protokoll(limit=100):
+    """Die letzten Versände, je eine Zeile mit den Anzahlen."""
+    def anzahl(*status):
+        return func.sum(case((Mail.status.in_(status), 1), else_=0))
+
+    return db.session.execute(
+        select(
+            func.min(Mail.id).label("id"), Mail.art, Mail.erstellt_am, Mail.betreff,
+            func.count().label("empfaenger"),
+            anzahl("gesendet").label("gesendet"),
+            anzahl("offen", "laeuft").label("offen"),
+            anzahl("fehler", "unklar", "verworfen").label("fehler"),
+            anzahl("ohne_adresse").label("ohne_adresse"),
+        )
+        .group_by(Mail.art, Mail.erstellt_am, Mail.betreff)
+        .order_by(func.min(Mail.id).desc())
+        .limit(limit)
+    ).all()
+
+
+def versand_von(mail):
+    """Alle Mails aus demselben Versand."""
+    return Mail.query.filter_by(
+        art=mail.art, erstellt_am=mail.erstellt_am, betreff=mail.betreff
+    ).order_by(Mail.id).all()
 
 
 # Cronjob (wird von app.py gestartet)
