@@ -163,3 +163,23 @@ class Aussendung(db.Model):
 
     def __repr__(self):
         return f"<Aussendung {self.subject} ({self.frequenz})>"
+
+
+class Mail(db.Model):
+    """Warteschlange und Protokoll: eine Zeile je Mail und Empfänger.
+
+    Bewusst ohne Fremdschlüssel, damit Compacting und das Löschen einer
+    Aussendung das Protokoll nicht berühren.
+    """
+
+    id = db.Column(db.Integer, primary_key=True)
+    art = db.Column(db.Text, nullable=False)  # aussendung, schwaerzung, aufbuchung, admin
+    erstellt_am = db.Column(UTCDateTime, nullable=False)  # bei allen Mails eines Versands gleich
+    # offen, laeuft, gesendet, fehler, unklar, ohne_adresse, verworfen
+    status = db.Column(db.Text, nullable=False)
+    empfaenger = db.Column(db.Text, nullable=True)
+    empfaenger_name = db.Column(db.Text, nullable=True)
+    betreff = db.Column(db.Text, nullable=False)
+    daten = db.Column(db.Text, nullable=True)  # JSON: Nachricht, Vorlage und Werte wie das Guthaben
+    fehler = db.Column(db.Text, nullable=True)
+    gesendet_am = db.Column(UTCDateTime, nullable=True)

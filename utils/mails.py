@@ -1,0 +1,162 @@
+"""Warteschlange und Protokoll für alle Mails (Tabelle ``mail``).
+
+Wer eine Mail auslöst, legt sie mit ``einreihen`` in derselben Transaktion ab.
+Gesendet wird nur vom Scheduler, eine Buchung wartet also nie auf den
+Mailserver. Vor dem Senden wird die Mail als "laeuft" gespeichert: Bricht der
+Prozess ab, ist sie danach "unklar" und geht nicht noch einmal raus.
+"""
+
+import json
+import logging
+from datetime import timedelta
+
+from sqlalchemy import select
+
+from models import db, Buchung, Mail, Mitglied
+from utils.brevo import MailAbgelehnt, NichtErreichbar, _eur, _get_summen, _get_verbrauch, single_mail
+from utils.zeit import utcnow
+
+logger = logging.getLogger(__name__)
+
+# Ältere offene Mails verfallen, z. B. nach dem Einspielen eines Datenbank-Dumps
+MAX_ALTER = timedelta(hours=24)
+MAX_PRO_LAUF = 100
+
+
+def einreihen(art, empfaenger, name, betreff, daten, erstellt_am=None):
+    """Legt eine Mail in die Warteschlange. Der Aufrufer committet."""
+    db.session.add(Mail(
+        art=art,
+        erstellt_am=erstellt_am or utcnow(),
+        status="offen" if empfaenger else "ohne_adresse",
+        empfaenger=empfaenger or None,
+        empfaenger_name=name,
+        betreff=betreff,
+        daten=json.dumps(daten, ensure_ascii=False),
+    ))
+
+
+# ---------------------------------------------------------------------------
+# Aussendungen
+# ---------------------------------------------------------------------------
+
+def empfaenger_abfrage(alle_mitglieder, member_days):
+    """Aktive Mitglieder: alle, die Konsumenten der letzten Tage oder (0 Tage) die geschwärzten."""
+    abfrage = Mitglied.query.filter_by(aktiv=True)
+    if alle_mitglieder:
+        return abfrage
+    if member_days and member_days > 0:
+        return abfrage.filter(Mitglied.id.in_(
+            select(Buchung.mitglied_id).where(
+                Buchung.zeitstempel >= utcnow() - timedelta(days=member_days),
+                Buchung.storno.is_(False),
+            )
+        ))
+    return abfrage.filter_by(blacklist=True)
+
+
+def anzahl_mit_adresse(alle_mitglieder, member_days):
+    return empfaenger_abfrage(alle_mitglieder, member_days).filter(Mitglied.email != "").count()
+
+
+def versand_einreihen(betreff, nachricht, alle_mitglieder, member_days, vorlage):
+    """Reiht eine Mail je Empfänger ein. Der Aufrufer committet."""
+    mitglieder = empfaenger_abfrage(alle_mitglieder, member_days).order_by(Mitglied.name).all()
+    verbrauch, summen = {}, {}
+    if not alle_mitglieder and member_days:
+        ids = [m.id for m in mitglieder]
+        since = utcnow() - timedelta(days=member_days)
+        verbrauch, summen = _get_verbrauch(ids, since), _get_summen(ids, since)
+
+    jetzt = utcnow()
+    for m in mitglieder:
+        gutschrift, abbuchung = summen.get(m.id, (None, None))
+        einreihen("aussendung", m.email, m.name, betreff, {
+            "nachricht": nachricht,
+            "vorlage": vorlage,
+            "guthaben": _eur(m.guthaben),
+            "verbrauch": verbrauch.get(m.id),
+            "gutschrift": gutschrift,
+            "abbuchung": abbuchung,
+        }, erstellt_am=jetzt)
+
+
+def aussendung_einreihen(aussendung):
+    """Reiht eine gespeicherte Aussendung ein. Der Aufrufer committet."""
+    versand_einreihen(
+        aussendung.subject, aussendung.message, aussendung.alle_mitglieder,
+        aussendung.member_days, aussendung.brevo_template,
+    )
+    aussendung.last_run = utcnow()
+
+
+# ---------------------------------------------------------------------------
+# Versand
+# ---------------------------------------------------------------------------
+
+def _zustellen(mail):
+    """Sendet eine Mail und trägt das Ergebnis ein. Gibt False zurück, wenn der Mailserver fehlt."""
+    daten = json.loads(mail.daten)
+    try:
+        single_mail(
+            subject=mail.betreff,
+            recipient_mail=mail.empfaenger,
+            recipient_name=mail.empfaenger_name,
+            message=daten["nachricht"],
+            amount=daten["guthaben"],
+            verbrauch=daten["verbrauch"],
+            gutschrift=daten["gutschrift"],
+            abbuchung=daten["abbuchung"],
+            template=daten["vorlage"],
+        )
+    except NichtErreichbar as e:
+        mail.status, mail.fehler = "offen", str(e)
+        return False
+    except MailAbgelehnt as e:
+        mail.status, mail.fehler = "fehler", str(e)
+    except Exception as e:
+        mail.status, mail.fehler = "unklar", f"Ungewiss, ob angekommen: {e}"
+    else:
+        mail.status, mail.fehler, mail.gesendet_am = "gesendet", None, utcnow()
+    return True
+
+
+def _aufraeumen():
+    """Reste eines abgebrochenen Laufs und verfallene Mails."""
+    # Es läuft immer nur ein Scheduler: Was hier noch "laeuft", gehört zu keinem Versand mehr
+    Mail.query.filter_by(status="laeuft").update({
+        "status": "unklar", "fehler": "Versand abgebrochen, ungewiss ob angekommen.",
+    })
+    Mail.query.filter(Mail.status == "offen", Mail.erstellt_am < utcnow() - MAX_ALTER).update({
+        "status": "verworfen", "fehler": "Nach 24 Stunden nicht gesendet, verworfen.",
+    })
+    db.session.commit()
+
+
+def senden():
+    """Sendet die offenen Mails."""
+    _aufraeumen()
+    # Benachrichtigungen warten nicht hinter einer großen Aussendung
+    ids = db.session.scalars(
+        select(Mail.id).where(Mail.status == "offen")
+        .order_by(Mail.art == "aussendung", Mail.id).limit(MAX_PRO_LAUF)
+    ).all()
+    for mail_id in ids:
+        # Nur weiter, wenn die Mail noch offen ist, und das vor dem Senden speichern
+        uebernommen = Mail.query.filter_by(id=mail_id, status="offen").update({"status": "laeuft"})
+        db.session.commit()
+        if not uebernommen:
+            continue
+        mail = db.session.get(Mail, mail_id)
+        erreichbar = _zustellen(mail)
+        if mail.status != "gesendet":
+            logger.error("Mail #%d (%s): %s, %s", mail.id, mail.art, mail.status, mail.fehler)
+        db.session.commit()
+        if not erreichbar:
+            break  # nächster Versuch beim nächsten Lauf
+
+
+# Cronjob (wird von app.py gestartet)
+def cronjob(app):
+    with app.app_context():
+        senden()

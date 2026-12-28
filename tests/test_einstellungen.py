@@ -241,6 +241,7 @@ class TestWirkung:
 
         speichern({"BREVO_SENDER_NAME": "Kassa"}, "tester")
         with patch("utils.brevo.requests.post") as post:
+            post.return_value.status_code = 201
             single_mail("s", "a@example.com", "A", "m", "0")
         assert post.call_args.kwargs["json"]["sender"]["name"] == "Kassa"
 

@@ -1,16 +1,10 @@
 from flask import Blueprint, current_app, render_template, request, jsonify
 from flask_login import login_required
-from datetime import timedelta
-from threading import Thread
 
-from models import db, Mitglied, Buchung, Aussendung
-from utils.brevo import (
-    aussendungen as brevo_send,
-    bulk_mail,
-    single_mail,
-    get_member_count,
-)
+from models import db, Aussendung
+from utils.brevo import single_mail
 from utils.einstellungen import einstellung
+from utils.mails import anzahl_mit_adresse, aussendung_einreihen, versand_einreihen
 from utils.rhythmus import (
     MAX_TAGE,
     WOCHENTAGE,
@@ -29,18 +23,6 @@ aussendungen_bp = Blueprint("aussendungen", __name__, url_prefix="/aussendungen"
 def _formularwert(zeitpunkt):
     """Ortszeit im Format von <input type="datetime-local">."""
     return zeitpunkt.astimezone(LOCAL_TZ).strftime("%Y-%m-%dT%H:%M") if zeitpunkt else ""
-
-
-def _gespeicherte_senden(app, aussendung_id):
-    with app.app_context():
-        brevo_send(db.session.get(Aussendung, aussendung_id))
-
-
-def _im_hintergrund_senden(app, mitglied_ids, subject, message, since, template):
-    with app.app_context():
-        mitglieder = Mitglied.query.filter(Mitglied.id.in_(mitglied_ids)).all()
-        sent, failed = bulk_mail(mitglieder, subject, message, since=since, template=template)
-        app.logger.info("Aussendung '%s': %d gesendet, %d fehlgeschlagen", subject, sent, failed)
 
 
 # Uebersicht
@@ -77,46 +59,26 @@ def send_aussendung():
         return jsonify({"success": False, "message": "Betreff und Nachricht sind erforderlich."})
 
     if test_receiver:
-        response = single_mail(
-            subject=subject,
-            recipient_mail=test_receiver,
-            recipient_name="Test User",
-            message=message,
-            amount="0.00 EUR",
-            template=brevo_tpl,
-        )
-        if response.ok:
-            return jsonify({"success": True, "message": f"Test-Email erfolgreich an {test_receiver} gesendet."})
-        return jsonify({"success": False, "message": f"Fehler beim Senden: {response.status_code}"})
-
-    if alle_mitglieder:
-        mitglieder = Mitglied.query.filter_by(aktiv=True).all()
-    else:
-        since = utcnow() - timedelta(days=days)
-        mitglieder = (
-            db.session.query(Mitglied)
-            .join(Buchung, Buchung.mitglied_id == Mitglied.id)
-            .filter(
-                Buchung.zeitstempel >= since,
-                Buchung.storno == False,
-                Mitglied.aktiv == True,
+        try:
+            single_mail(
+                subject=subject,
+                recipient_mail=test_receiver,
+                recipient_name="Test User",
+                message=message,
+                amount="0.00 EUR",
+                template=brevo_tpl,
             )
-            .distinct()
-            .all()
-        )
+        except Exception as e:
+            current_app.logger.warning("Test-Email fehlgeschlagen: %s", e)
+            return jsonify({"success": False, "message": f"Fehler beim Senden: {e}"})
+        return jsonify({"success": True, "message": f"Test-Email erfolgreich an {test_receiver} gesendet."})
 
-    if not mitglieder:
-        return jsonify({"success": False, "message": "Keine Mitglieder gefunden."})
+    anzahl = anzahl_mit_adresse(alle_mitglieder, days)
+    if not anzahl:
+        return jsonify({"success": False, "message": "Keine Mitglieder mit E-Mail-Adresse gefunden."})
 
-    # since nur setzen wenn nach Konsumenten gefiltert wird
-    since = (utcnow() - timedelta(days=days)) if not alle_mitglieder else None
-    # Im Hintergrund: Gunicorn bricht Requests nach 30 s ab, das reicht nicht für alle Mitglieder
-    Thread(
-        target=_im_hintergrund_senden,
-        args=(current_app._get_current_object(), [m.id for m in mitglieder], subject, message, since, brevo_tpl),
-        daemon=True,
-    ).start()
-    anzahl = sum(1 for m in mitglieder if m.email)
+    versand_einreihen(subject, message, alle_mitglieder, days, brevo_tpl)
+    db.session.commit()
     return jsonify({"success": True, "message": f"Versand an {anzahl} Mitglieder gestartet."})
 
 
@@ -219,8 +181,7 @@ def toggle_aussendung(id):
 @login_required
 def preview_aussendung(id):
     a = Aussendung.query.get_or_404(id)
-    count = get_member_count(a)
-    return jsonify({"success": True, "count": count})
+    return jsonify({"success": True, "count": anzahl_mit_adresse(a.alle_mitglieder, a.member_days)})
 
 
 # Sofortversand einer gespeicherten Aussendung
@@ -230,8 +191,9 @@ def run_aussendung(id):
     a = Aussendung.query.get_or_404(id)
     if not a.aktiv:
         return jsonify({"success": False, "message": "Aussendung ist inaktiv."})
-    # Im Hintergrund: Gunicorn bricht Requests nach 30 s ab. Der geplante Termin bleibt.
-    Thread(target=_gespeicherte_senden, args=(current_app._get_current_object(), a.id), daemon=True).start()
+    # Der geplante Termin bleibt
+    aussendung_einreihen(a)
+    db.session.commit()
     return jsonify({"success": True, "message": "Versand gestartet."})
 
 
@@ -266,22 +228,7 @@ def send_preview():
     alle = bool(data.get("alle_mitglieder", False))
     days = int(data.get("days") or 7)
 
-    if alle:
-        count = Mitglied.query.filter_by(aktiv=True).count()
-    else:
-        since = utcnow() - timedelta(days=days)
-        count = (
-            db.session.query(Mitglied.id)
-            .join(Buchung, Buchung.mitglied_id == Mitglied.id)
-            .filter(
-                Buchung.zeitstempel >= since,
-                Buchung.storno == False,
-                Mitglied.aktiv == True,
-            )
-            .distinct()
-            .count()
-        )
-    return jsonify({"success": True, "count": count})
+    return jsonify({"success": True, "count": anzahl_mit_adresse(alle, days)})
 
 
 # Cronjob (wird von app.py gestartet)
@@ -291,11 +238,10 @@ def cronjob(app):
             try:
                 if a.next_run is None:  # kein Termin, z. B. nach einem Import: nie sofort senden
                     a.next_run = erster_termin(a.frequenz, utcnow())
-                    db.session.commit()
                 elif a.next_run <= utcnow():
-                    # brevo_send speichert den neuen Termin vor dem Versand mit
                     a.next_run = naechster_termin(a.frequenz, a.next_run, utcnow())
-                    brevo_send(a)
+                    aussendung_einreihen(a)
+                db.session.commit()
             except Exception:
                 # Eine kaputte Aussendung darf die anderen nicht aufhalten
                 db.session.rollback()

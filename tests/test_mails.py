@@ -1,0 +1,153 @@
+"""Warteschlange und Protokoll für Mails."""
+import json
+from datetime import timedelta
+from unittest.mock import patch
+
+import pytest
+
+from models import Artikel, Buchung, Mail, Mitglied
+from utils.brevo import MailAbgelehnt, NichtErreichbar
+from utils.mails import einreihen, empfaenger_abfrage, senden, versand_einreihen
+from utils.zeit import utcnow
+
+DATEN = {
+    "nachricht": "Hallo", "vorlage": 7, "guthaben": "€ 1,00",
+    "verbrauch": None, "gutschrift": None, "abbuchung": None,
+}
+
+
+def _mail(db, art="aussendung", **werte):
+    einreihen(art, "a@example.com", "A", "Betreff", DATEN)
+    db.session.flush()
+    mail = Mail.query.order_by(Mail.id.desc()).first()
+    for name, wert in werte.items():
+        setattr(mail, name, wert)
+    db.session.commit()
+    return mail
+
+
+def test_gesendete_mail_geht_nur_einmal_raus(db):
+    mail = _mail(db)
+    with patch("utils.mails.single_mail") as single:
+        senden()
+        senden()
+
+    single.assert_called_once()
+    assert single.call_args.kwargs["recipient_mail"] == "a@example.com"
+    assert single.call_args.kwargs["template"] == 7
+    assert mail.status == "gesendet"
+    assert mail.gesendet_am is not None
+
+
+@pytest.mark.parametrize("fehler, status", [
+    (MailAbgelehnt("Postfach unbekannt"), "fehler"),
+    (TimeoutError("zu langsam"), "unklar"),
+])
+def test_fehler_wird_eingetragen_und_nicht_wiederholt(db, fehler, status):
+    mail = _mail(db)
+    danach = _mail(db)
+    with patch("utils.mails.single_mail", side_effect=[fehler, None]) as single:
+        senden()
+        senden()
+
+    assert single.call_count == 2
+    assert mail.status == status
+    assert str(fehler) in mail.fehler
+    assert danach.status == "gesendet"
+
+
+def test_ohne_verbindung_bleibt_alles_offen(db):
+    erste, zweite = _mail(db), _mail(db)
+    with patch("utils.mails.single_mail", side_effect=NichtErreichbar("weg")) as single:
+        senden()
+
+    single.assert_called_once()
+    assert [erste.status, zweite.status] == ["offen", "offen"]
+    assert erste.fehler == "weg"
+
+    with patch("utils.mails.single_mail"):
+        senden()
+    assert [erste.status, erste.fehler] == ["gesendet", None]
+
+
+def test_status_ist_vor_dem_senden_gespeichert(db):
+    """Stirbt der Prozess mitten im Versand, geht die Mail nicht nochmal raus."""
+    mail = _mail(db)
+
+    def absturz(**kwargs):
+        db.session.rollback()  # was jetzt nicht committet ist, wäre weg
+        assert db.session.get(Mail, mail.id).status == "laeuft"
+        raise KeyboardInterrupt
+
+    with patch("utils.mails.single_mail", side_effect=absturz), pytest.raises(KeyboardInterrupt):
+        senden()
+    db.session.rollback()
+
+    with patch("utils.mails.single_mail") as single:
+        senden()
+    single.assert_not_called()
+    assert mail.status == "unklar"
+
+
+def test_alte_mails_verfallen(db):
+    mail = _mail(db, erstellt_am=utcnow() - timedelta(hours=25))
+    with patch("utils.mails.single_mail") as single:
+        senden()
+    single.assert_not_called()
+    assert mail.status == "verworfen"
+
+
+def test_benachrichtigung_ueberholt_aussendung(db):
+    _mail(db)
+    _mail(db, art="schwaerzung", empfaenger="eilig@example.com")
+    with patch("utils.mails.single_mail") as single:
+        senden()
+    assert single.call_args_list[0].kwargs["recipient_mail"] == "eilig@example.com"
+
+
+def test_empfaenger(db):
+    bier = Artikel(name="Bier", preis=100)
+    durstig, frueher, schwarz, weg = (
+        Mitglied(name="Durstig", guthaben=0, aktiv=True),
+        Mitglied(name="Früher", guthaben=0, aktiv=True),
+        Mitglied(name="Schwarz", guthaben=0, aktiv=True, blacklist=True),
+        Mitglied(name="Weg", guthaben=0, aktiv=False, blacklist=True),
+    )
+    db.session.add_all([bier, durstig, frueher, schwarz, weg])
+    db.session.flush()
+    for m, tage in ((durstig, 1), (durstig, 2), (frueher, 20), (weg, 1)):
+        db.session.add(Buchung(
+            mitglied_id=m.id, artikel_id=bier.id, menge=1, preis_pro_einheit=100,
+            gesamtpreis=-100, zeitstempel=utcnow() - timedelta(days=tage),
+        ))
+    db.session.commit()
+
+    def namen(*args):
+        return sorted(m.name for m in empfaenger_abfrage(*args))
+
+    assert namen(True, 0) == ["Durstig", "Früher", "Schwarz"]
+    assert namen(False, 7) == ["Durstig"]
+    assert namen(False, 0) == ["Schwarz"]
+
+
+def test_versand_haelt_die_werte_je_mitglied_fest(db, artikel):
+    a = Mitglied(name="A", email="a@example.com", guthaben=-400, aktiv=True)
+    b = Mitglied(name="B", email="b@example.com", guthaben=100, aktiv=True)
+    db.session.add_all([a, b])
+    db.session.flush()
+    for m, menge in ((a, 2), (b, 1)):
+        db.session.add(Buchung(
+            mitglied_id=m.id, artikel_id=artikel.id, menge=menge, preis_pro_einheit=200,
+            gesamtpreis=-200 * menge, zeitstempel=utcnow(),
+        ))
+    db.session.commit()
+
+    versand_einreihen("S", "M", False, 7, None)
+    db.session.commit()
+
+    mails = Mail.query.order_by(Mail.empfaenger).all()
+    daten = [json.loads(m.daten) for m in mails]
+    assert [d["guthaben"] for d in daten] == ["€ -4,00", "€ 1,00"]
+    assert [d["abbuchung"] for d in daten] == ["€ 4,00", "€ 2,00"]
+    assert all("Test Bier" in d["verbrauch"] for d in daten)
+    assert mails[0].erstellt_am == mails[1].erstellt_am

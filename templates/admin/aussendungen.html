@@ -206,7 +206,10 @@ document.addEventListener("DOMContentLoaded", function () {
     var bg = type === "success" ? "bg-success" : type === "error" ? "bg-danger" : "bg-primary";
     var el = document.createElement("div");
     el.className = "toast show text-white border-0 mb-2 " + bg;
-    el.innerHTML = '<div class="toast-body">' + msg + "</div>";
+    var body = document.createElement("div");
+    body.className = "toast-body";
+    body.textContent = msg;
+    el.appendChild(body);
     container.appendChild(el);
     setTimeout(function () {
       el.style.transition = "opacity .8s";

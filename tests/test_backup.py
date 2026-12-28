@@ -7,6 +7,7 @@ fake pg_dump shell script on PATH instead of shelling out to a real one.
 import gzip
 import os
 import stat
+from unittest.mock import patch
 
 import pytest
 
@@ -77,3 +78,11 @@ def test_create_backup_incomplete_dump_discards_file(tmp_path, monkeypatch):
     with pytest.raises(RuntimeError, match="completeness marker"):
         create_backup(DB_URI, out_dir)
     assert list(out_dir.glob("*.sql.gz")) == []
+
+
+def test_dump_enthaelt_keine_mails(tmp_path):
+    """Offene Mails dürfen nach einer Wiederherstellung nicht rausgehen."""
+    with patch("utils.backup.subprocess.Popen", side_effect=FileNotFoundError) as popen, \
+            pytest.raises(RuntimeError):
+        create_backup(DB_URI, tmp_path / "out")
+    assert "--exclude-table-data=mail" in popen.call_args.args[0]
