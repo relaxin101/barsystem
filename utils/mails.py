@@ -150,15 +150,18 @@ def single_mail(subject, recipient_mail, recipient_name, message, amount,
     params = {
         "title": subject,
         "name": recipient_name,
+        "email": recipient_mail,
         "amount": amount,
         "message": Markup(str(escape(message)).replace("\n", "<br>")),
         "verbrauch": Markup(verbrauch or ""),
         "gutschrift": gutschrift or "€ 0,00",
         "abbuchung": abbuchung or "€ 0,00",
         "qr": "",
+        # Bilder im Text kennt die Brevo-API nicht
+        "logo": bool(config.SMTP_HOST) and vorlagen.LOGO.is_file(),
     }
     if qr_png:
-        # Bilder im Text kennt die Brevo-API nicht, dort hängt der Code als Datei an
+        # Bei der Brevo-API hängt der Code als Datei an
         code = Markup('<img src="cid:qr" alt="QR-Code" width="240">') if config.SMTP_HOST else "Der QR-Code ist im Anhang."
         params["qr"] = Markup("Überweise mit deiner Banking-App:<br>{}<br>{}").format(code, qr_text)
     try:
@@ -168,7 +171,10 @@ def single_mail(subject, recipient_mail, recipient_name, message, amount,
         raise MailAbgelehnt(f"Vorlage {template}: {e}") from e
 
     if config.SMTP_HOST:
-        smtp_senden(subject, recipient_mail, recipient_name, message, html, qr_png)
+        bilder = {"qr": qr_png} if qr_png else {}
+        if params["logo"] and "cid:logo" in html:
+            bilder["logo"] = vorlagen.LOGO.read_bytes()
+        smtp_senden(subject, recipient_mail, recipient_name, message, html, bilder)
         return
     inhalt = {"htmlContent": html} if html is not None else {"templateId": ziel, "params": params}
     if qr_png:

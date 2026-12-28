@@ -74,7 +74,7 @@ Regelmäßige Aussendungen an Mitglieder, dazu auf Wunsch Mails bei Schwärzung 
 - **SMTP:** eigener Mailserver oder das Relay von Brevo, Werte `SMTP_*` in der `.env`. Ist `SMTP_HOST` gesetzt, gilt immer SMTP. Vorlagen sind Jinja-Dateien.
 - **Brevo-API:** [Brevo](https://www.brevo.com/de/) mit `BREVO_SECRET`. Vorlagen kommen von Brevo oder sind Jinja-Dateien.
 
-Jinja-Vorlagen liegen als `*.html` in `static/mail/`. Für eine eigene Vorlage `standard.html` unter neuem Namen kopieren, sie steht danach sofort zur Auswahl. Der Ordner ist ohne Anmeldung abrufbar, also keine Zugangsdaten hineinschreiben.
+Jinja-Vorlagen liegen als `*.html` in `static/mail/`. Für eine eigene Vorlage `standard.html` unter neuem Namen kopieren, sie steht danach sofort zur Auswahl. Vereinsname und Anschrift für den Footer trägst du oben in der Datei ein. Die Farben kommen aus `static/css/style.css`, das Logo aus `static/img/logo.png` (nur bei SMTP, am besten ein kleines Bild, es hängt an jeder Mail). Der Ordner ist ohne Anmeldung abrufbar, also keine Zugangsdaten hineinschreiben.
 
 Beide Arten von Vorlagen bekommen diese Werte:
 
@@ -82,6 +82,8 @@ Beide Arten von Vorlagen bekommen diese Werte:
 |---|---|
 | `params.title` | Betreff |
 | `params.name` | Name des Mitglieds |
+| `params.email` | E-Mail-Adresse des Mitglieds |
+| `params.logo` | wahr, wenn das Logo mitgeschickt werden kann, dann `<img src="cid:logo">` (nur Jinja) |
 | `params.amount` | aktuelles Guthaben |
 | `params.message` | Nachricht |
 | `params.verbrauch` | Tabelle der gebuchten Artikel, nur bei Aussendungen an Konsumenten |

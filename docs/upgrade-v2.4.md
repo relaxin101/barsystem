@@ -54,7 +54,10 @@ Den Abschnitt „Benachrichtigungen“ sehen alle Admins, „Aussendungen“, �
 
 - **Jinja:** Dateien `*.html` in `static/mail/`, per SSH oder FTP hochladen. Sie gelten sofort, ohne Neustart. Als Muster `standard.html` kopieren und **unter neuem Namen** speichern, sonst gibt es beim nächsten Update Konflikte.
 - **Brevo:** wie bisher bei Brevo anlegen. Nur mit der Brevo-API verfügbar, nicht mit SMTP.
-- Beide bekommen dieselben Werte: `params.title`, `params.name`, `params.amount`, `params.message`, `params.verbrauch`, `params.gutschrift`, `params.abbuchung` und neu `params.qr`.
+- **Vereinsname und Anschrift** stehen im Footer. Oben in der eigenen Kopie bei `verein` und `anschrift` eintragen, dann die Kopie unter „Einstellungen“ als „Standard-Vorlage“, „Vorlage bei Schwärzung“ und „Vorlage bei Aufbuchung“ wählen.
+- **Farben** von Header und Footer kommen aus `static/css/style.css` (`--primary-main` und `--primary-secondary`, als `#rrggbb`). Die Schriftfarbe passt sich an.
+- **Logo:** `static/img/logo.png` steht links im Footer, wenn die Datei da ist. Nur über SMTP, die Brevo-API kann keine Bilder im Text. Es hängt an jeder Mail, also ein kleines Bild verwenden (etwa 200 Pixel breit).
+- Jinja- und Brevo-Vorlagen bekommen dieselben Werte: `params.title`, `params.name`, `params.email`, `params.amount`, `params.message`, `params.verbrauch`, `params.gutschrift`, `params.abbuchung` und neu `params.qr`.
 - In Brevo-Vorlagen brauchen `message`, `verbrauch` und `qr` den Zusatz `|safe`, z. B. `{{ params.verbrauch|safe }}`. Sie enthalten HTML.
 - `static/` ist im LAN ohne Anmeldung abrufbar. Also keine Zugangsdaten in Vorlagen schreiben.
 
@@ -91,6 +94,7 @@ Den Abschnitt „Benachrichtigungen“ sehen alle Admins, „Aussendungen“, �
 
 **Nach dem Update**
 - [ ] Unter „Aussendungen“ bei jeder Zeile „Nächster Versand“ prüfen.
+- [ ] Mail-Vorlage kopieren, Vereinsname und Anschrift eintragen und in den Einstellungen auswählen.
 - [ ] Mit „Test-Email“ eine Mail an sich selbst schicken und im Versandprotokoll nachsehen.
 - [ ] „Einstellungen“ → „Benachrichtigungen“: „Admin-Adressen“ eintragen, Mails bei Schwärzung und Aufbuchung nach Wunsch einschalten.
 - [ ] Bei QR-Code: IBAN und Empfänger eintragen. Den Code mit einer Banking-App scannen, ohne zu überweisen, und Empfänger, IBAN, Betrag und Verwendungszweck vergleichen.

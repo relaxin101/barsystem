@@ -1,23 +1,63 @@
 {# Standard für alle Mails. Eigene Vorlagen als neue Datei in diesen Ordner legen.
-   Werte: params.title, name, amount, message, verbrauch, gutschrift, abbuchung, qr.
+   Werte: params.title, name, email, amount, message, verbrauch, gutschrift, abbuchung, qr, logo.
+   Farben: farben.primary_main usw. aus static/css/style.css, schrift_auf(farbe) gibt die lesbare Schriftfarbe dazu.
    Der Ordner ist ohne Anmeldung abrufbar, also keine Zugangsdaten hineinschreiben. #}
+
+{# Hier Vereinsname und Anschrift eintragen, sie stehen im Footer. Leer = keine Zeile. #}
+{% set verein = "" %}
+{% set anschrift = "" %}
+
+{% set header = farben.primary_main %}
+{% set footer = farben.primary_secondary %}
 <!DOCTYPE html>
 <html lang="de">
-<body style="margin:0;padding:24px;background:#f4f4f4;font-family:Arial,sans-serif;font-size:16px;color:#222;">
-  <div style="max-width:600px;margin:0 auto;padding:24px;background:#fff;">
-    <h1 style="margin-top:0;font-size:22px;">{{ params.title }}</h1>
-    <p>Hallo {{ params.name }},</p>
-    <p>{{ params.message }}</p>
-    {% if params.amount %}
-    <p>Dein aktuelles Guthaben: <strong>{{ params.amount }}</strong></p>
-    {% endif %}
-    {% if params.verbrauch %}
-    <p>Eingezahlt: {{ params.gutschrift }}<br>Verbraucht: {{ params.abbuchung }}</p>
-    {{ params.verbrauch }}
-    {% endif %}
-    {% if params.qr %}
-    <p>{{ params.qr }}</p>
-    {% endif %}
-  </div>
+<body style="margin:0;padding:0;background:{{ farben.primary_light }};">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="{{ farben.primary_light }}">
+    <tr>
+      <td align="center" style="padding:24px 12px;">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;font-family:Arial,sans-serif;font-size:16px;line-height:1.5;">
+          <tr>
+            <td bgcolor="{{ header }}" style="padding:24px;color:{{ schrift_auf(header) }};">
+              <div style="font-size:26px;font-weight:bold;line-height:1.2;">Ergo Bibamus</div>
+              <div style="font-size:14px;">Dein Barsystem.</div>
+              <h1 style="margin:16px 0 0;font-size:20px;line-height:1.3;">{{ params.title }}</h1>
+            </td>
+          </tr>
+          <tr>
+            <td bgcolor="#ffffff" style="padding:24px;color:{{ schrift_auf('#ffffff') }};">
+              <p style="margin-top:0;">Hallo {{ params.name }},</p>
+              <p>{{ params.message }}</p>
+              {% if params.amount %}
+              <p>Dein aktuelles Guthaben: <strong>{{ params.amount }}</strong></p>
+              {% endif %}
+              {% if params.verbrauch %}
+              <p>Eingezahlt: {{ params.gutschrift }}<br>Verbraucht: {{ params.abbuchung }}</p>
+              {{ params.verbrauch }}
+              {% endif %}
+              {% if params.qr %}
+              <p>{{ params.qr }}</p>
+              {% endif %}
+            </td>
+          </tr>
+          <tr>
+            <td bgcolor="{{ footer }}" style="padding:16px 24px;">
+              <table role="presentation" cellpadding="0" cellspacing="0">
+                <tr>
+                  {% if params.logo %}
+                  <td width="48" style="padding-right:16px;"><img src="cid:logo" alt="Logo" width="48" style="display:block;"></td>
+                  {% endif %}
+                  <td style="font-family:Arial,sans-serif;font-size:13px;line-height:1.5;color:{{ schrift_auf(footer) }};">
+                    {% if verein %}<strong>{{ verein }}</strong><br>{% endif %}
+                    {% if anschrift %}{{ anschrift }}<br>{% endif %}
+                    Diese E-Mail wurde an {{ params.name }} ({{ params.email }}) gesendet.
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
 </body>
 </html>

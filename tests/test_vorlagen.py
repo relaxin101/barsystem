@@ -11,7 +11,7 @@ from models import Aussendung, Mail, Mitglied
 from utils.brevo import MailAbgelehnt, NichtErreichbar, SpaeterNochmal
 from utils.einstellungen import einstellung, pruefen, speichern
 from utils.mails import einreihen, senden, single_mail, werte_fuer
-from utils.vorlagen import zerlegen
+from utils.vorlagen import farben, kontrast, rendern, zerlegen
 
 
 @pytest.fixture()
@@ -98,6 +98,49 @@ def test_antwort_adresse_wird_geprueft(app):
     assert pruefen({"ANTWORT_ADRESSE": "kassa@example.org"}) == {}
     for falsch in ("kein-at", "a@example.org, b@example.org", "a@example.org,"):
         assert pruefen({"ANTWORT_ADRESSE": falsch})
+
+
+@pytest.mark.parametrize("mit_logo", [True, False])
+def test_header_und_footer(smtp, monkeypatch, tmp_path, mit_logo):
+    if mit_logo:
+        (tmp_path / "logo.png").write_bytes(b"\x89PNG")
+    monkeypatch.setattr("utils.vorlagen.LOGO", tmp_path / "logo.png")
+    _senden()
+
+    mail = smtp.send_message.call_args.args[0]
+    html = mail.get_body(("html",)).get_content()
+    header, footer = html.split("Hallo ")[0], html.split("Dein aktuelles Guthaben")[1]
+    assert "Ergo Bibamus<" in header
+    assert "Dein Barsystem." in header
+    assert "Betreff &lt;1&gt;" in header
+    assert "(m@example.org)" in footer
+    assert ("cid:logo" in footer) is mit_logo
+    assert [teil["Content-ID"] for teil in mail.walk() if teil.get_content_type() == "image/png"] == ["<logo>"] * mit_logo
+
+
+def test_brevo_api_ohne_logo(brevo, monkeypatch, tmp_path):
+    (tmp_path / "logo.png").write_bytes(b"\x89PNG")
+    monkeypatch.setattr("utils.vorlagen.LOGO", tmp_path / "logo.png")
+    _senden()
+    assert "cid:logo" not in brevo.call_args.kwargs["json"]["htmlContent"]
+
+
+@pytest.mark.parametrize("farbe, schrift", [("#102030", "#EEEEEE"), ("#FFEE00", "#111111")])
+def test_farben_kommen_aus_style_css(monkeypatch, tmp_path, farbe, schrift):
+    (tmp_path / "css").mkdir()
+    (tmp_path / "css" / "style.css").write_text(
+        f":root {{ --primary-main: {farbe}; --text-dark: #111111; --text-light: #EEEEEE; --primary-light: red; }}", "utf-8",
+    )
+    monkeypatch.setattr("utils.vorlagen.STATIC", tmp_path)
+    html = rendern("standard.html", {})
+    assert f'bgcolor="{farbe}" style="padding:24px;color:{schrift};"' in html
+    assert "#F0EDF8" in html  # "red" ist kein #rrggbb
+
+
+def test_schrift_ist_lesbar():
+    palette = farben()
+    for hintergrund in ("primary_main", "primary_secondary"):
+        assert max(kontrast(palette[hintergrund], palette[s]) for s in ("text_dark", "text_light")) >= 4.5
 
 
 def test_smtp_ohne_verschluesselung_kein_passwort(smtp):
@@ -229,8 +272,8 @@ def test_smtp_mail_zeigt_den_qr_code_im_text(smtp, db, schuldner):
     assert 'src="cid:qr"' in html
     assert "Betrag: € 33,50<br>An: Bar &amp; Co<br>" in html
     assert "Verwendungszweck: BS Jörg" in html
-    bild, = [teil for teil in mail.walk() if teil.get_content_type() == "image/png"]
-    assert bild["Content-ID"] == "<qr>"
+    bild, = [teil for teil in mail.walk() if teil["Content-ID"] == "<qr>"]
+    assert bild.get_content_type() == "image/png"
     assert bild.get_content_disposition() == "inline"
     assert bild.get_content().startswith(b"\x89PNG")
 
