@@ -16,6 +16,7 @@ Anleitung für Standorte: [docs/upgrade-v2.4.md](docs/upgrade-v2.4.md).
 - **Mail an die Admins (#14),** wenn eine Aussendung fehlschlägt, an eine oder mehrere Adressen. (60158fb)
 - **QR-Code zum Überweisen (#36):** Pop-up auf der Buchen-Seite und Code in Mails an Mitglieder, die im Minus oder geschwärzt sind. Der Verwendungszweck passt zur Auto-Aufbuchung. Ist ein Name nicht eindeutig, nimmt der Code den Spitznamen oder entfällt. Neues Paket `segno`, Code in `utils/ueberweisung.py`. (cd38107, da6b7fc)
 - **„Antworten an“ (#43):** eigene Adresse für Antworten auf alle Mails. (bc953dc)
+- **Mail-Vorlage mit Header und Footer (#43):** Farben aus `style.css`, Betreff im Header, Verein, Anschrift, Empfänger und Logo im Footer. (dd604d6)
 
 ### Geändert
 - Nachricht und Artikelnamen werden in Mails escapt. HTML im Nachrichtentext wirkt nicht mehr. (5dece12)
