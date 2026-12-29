@@ -105,6 +105,41 @@ class TestBuchen:
         assert mitglied.guthaben == 100
         assert mitglied.blacklist is True
 
+    def test_inaktives_mitglied_wird_abgelehnt(self, client, db, mitglied, artikel):
+        mitglied.aktiv = False
+        db.session.commit()
+
+        resp = client.post(
+            "/bar/buchen",
+            json={"mitglied_id": mitglied.id, "artikel_id": artikel.id, "menge": 1},
+        )
+        assert resp.status_code == 400
+        assert Buchung.query.count() == 0
+        db.session.refresh(mitglied)
+        assert mitglied.guthaben == 1000
+        assert "nicht mehr aktiv" in client.get("/").get_data(as_text=True)
+
+    def test_inaktiver_artikel_lehnt_ganze_bestellung_ab(self, client, db, mitglied, artikel):
+        weg = Artikel(name="Altes Bier", preis=100, aktiv=False)
+        db.session.add(weg)
+        db.session.commit()
+
+        resp = client.post(
+            "/bar/buchen",
+            json={
+                "mitglied_id": mitglied.id,
+                "artikel": [
+                    {"artikel_id": artikel.id, "menge": 1},
+                    {"artikel_id": weg.id, "menge": 1},
+                ],
+            },
+        )
+        assert resp.status_code == 400
+        assert Buchung.query.count() == 0
+        db.session.refresh(mitglied)
+        assert mitglied.guthaben == 1000
+        assert "Altes Bier ist nicht mehr verfügbar" in client.get("/").get_data(as_text=True)
+
     def test_zero_menge_items_skipped(self, client, db, mitglied, artikel):
         """Booking with menge=0 for all items returns 400."""
         resp = client.post(
@@ -173,6 +208,11 @@ class TestBarInterface:
     def test_buchen_get_requires_mitglied_id(self, client):
         resp = client.get("/bar/buchen")
         assert resp.status_code in (302, 400)
+
+    def test_buchen_get_inaktives_mitglied(self, client, db, mitglied):
+        mitglied.aktiv = False
+        db.session.commit()
+        assert client.get(f"/bar/buchen?mitglied_id={mitglied.id}").status_code == 302
 
     def test_buchen_get_with_mitglied(self, client, mitglied):
         resp = client.get(f"/bar/buchen?mitglied_id={mitglied.id}")

@@ -170,7 +170,7 @@ AUTO_BETRAG_REGEX="^.*Sie haben soeben (.*) EUR auf Ihr Konto (\d*) erhalten\\..
 AUTO_BETRAG_GROUP=1                 # which capture group holds the amount
 ```
  
-**Brevo** (email campaigns / Aussendungen): create a Brevo account, generate an API key → `BREVO_SECRET`, verify a sender → `BREVO_SENDER_MAIL`/`BREVO_SENDER_NAME`, and build a mail template whose ID goes in `BREVO_TEMPLATE`. The template must accept the params `subject`, `recipient_name`, `amount` (current balance) and `message`. Leave all four blank to keep the feature off.
+**Brevo** (email campaigns / Aussendungen): create a Brevo account, generate an API key → `BREVO_SECRET`, verify a sender → `BREVO_SENDER_MAIL`/`BREVO_SENDER_NAME`, and build a mail template whose ID goes in `BREVO_TEMPLATE`. The template must accept the params `title`, `name`, `amount` (current balance) and `message`. Leave all four blank to keep the feature off.
  
 **IMAP** (automatic top-ups): the app polls a mailbox and credits members when a matching bank-notification mail arrives. It stays disabled unless `IMAP_HOST`, `IMAP_USER` and `IMAP_PASSWORD` are all set. The two regexes extract *who* to credit and *how much* from the mail body — the defaults above match a Sparkasse/George notification; adjust them (and the `_GROUP` numbers) to your bank's wording. Use an app-specific password where the provider requires one.
  

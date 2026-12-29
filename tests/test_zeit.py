@@ -278,24 +278,26 @@ class TestBackupRestore:
 
 
 class TestScheduler:
-    def test_cronjob_compares_last_run(self, app, db):
+    def test_cronjob_compares_next_run(self, app, db):
         from blueprints.admin.aussendungen import cronjob
 
         faellig = Aussendung(
             subject="Fällig", message="m", frequenz="7", aktiv=True,
-            last_run=utcnow() - timedelta(days=8),
+            next_run=utcnow() - timedelta(minutes=1),
         )
         offen = Aussendung(
             subject="Offen", message="m", frequenz="7", aktiv=True,
-            last_run=utcnow() - timedelta(days=1),
+            next_run=utcnow() + timedelta(minutes=1),
         )
         db.session.add_all([faellig, offen])
         db.session.commit()
 
-        with patch("blueprints.admin.aussendungen.brevo_send") as send:
+        with patch("blueprints.admin.aussendungen.aussendung_einreihen") as send:
             cronjob(app)
 
-        assert [call.args[0].subject for call in send.call_args_list] == ["Fällig"]
+        send.assert_called_once()
+        assert db.session.get(Aussendung, faellig.id).next_run > utcnow() + timedelta(days=6)
+        assert db.session.get(Aussendung, offen.id).next_run < utcnow() + timedelta(minutes=2)
 
 
 def test_ranking_renders(client):

@@ -24,27 +24,37 @@
           <input type="text" id="f-subject" class="form-control">
         </div>
 
-        <!-- Frequenz -->
-        <div class="col-md-3">
-          <label class="form-label">Frequenz</label>
-          <input list="frequenz-options" id="f-frequenz" class="form-control" value="7">
-          <datalist id="frequenz-options">
-            <option value="1">täglich</option>
-            <option value="7">wöchentlich</option>
-            <option value="14">zweiwöchentlich</option>
-            <option value="30">monatlich</option>
-            <option value="weekly">weekly</option>
-            <option value="monthly">monthly</option>
-          </datalist>
-          <small class="text-muted">Anzahl Tage oder "weekly" / "monthly"</small>
+        <!-- Rhythmus -->
+        <div class="col-md-6">
+          <label class="form-label" for="f-rhythmus">Rhythmus</label>
+          <div class="input-group">
+            <select id="f-rhythmus" class="form-select">
+              <option value="tage">alle … Tage</option>
+              <option value="woche">wöchentlich am</option>
+              <option value="monat">monatlich am</option>
+            </select>
+            <input type="number" id="f-tage" class="form-control" value="7" min="1" max="{{ max_tage }}" aria-label="Anzahl Tage">
+            <select id="f-wochentag" class="form-select" aria-label="Wochentag">
+              {% for tag in wochentage %}<option value="{{ loop.index0 }}">{{ tag }}</option>{% endfor %}
+            </select>
+            <input type="number" id="f-monatstag" class="form-control" value="1" min="1" max="31" aria-label="Tag im Monat">
+          </div>
+          <small class="text-muted" id="f-monat-hint">In kurzen Monaten am letzten Tag.</small>
         </div>
 
-        <!-- Brevo Template -->
-        <div class="col-md-3">
-          <label class="form-label">Brevo Template #</label>
-          <input type="number" id="f-brevo-template" class="form-control"
-                 placeholder="{{ brevo_template_default }} (Standard)">
-          <small class="text-muted">Leer = Standard aus .env</small>
+        <!-- Nächster Versand -->
+        <div class="col-md-6">
+          <label class="form-label" for="f-next-run">Nächster Versand</label>
+          <input type="datetime-local" id="f-next-run" class="form-control" value="{{ erster_termin }}">
+          <small class="text-muted">Danach geht es im Rhythmus weiter.</small>
+        </div>
+
+        <!-- Vorlage -->
+        <div class="col-md-6">
+          <label class="form-label" for="f-vorlage">Vorlage</label>
+          <select id="f-vorlage" class="form-select" data-vorlagen data-standard="Standard aus den Einstellungen">
+            <option value="">Standard aus den Einstellungen</option>
+          </select>
         </div>
 
         <!-- Nachricht -->
@@ -69,6 +79,13 @@
                      id="f-empf-alle" value="alle">
               <label class="form-check-label" for="f-empf-alle">
                 Alle aktiven Mitglieder
+              </label>
+            </div>
+            <div class="form-check">
+              <input class="form-check-input" type="radio" name="f-empfaenger"
+                     id="f-empf-geschwaerzt" value="geschwaerzt">
+              <label class="form-check-label" for="f-empf-geschwaerzt">
+                Geschwärzte Mitglieder
               </label>
             </div>
           </div>
@@ -103,8 +120,9 @@
   <div class="card">
     {% call tabelle(
       "aussendungen-table",
-      ["Betreff", "Frequenz", "Empfänger",
+      ["Betreff", "Rhythmus", "Empfänger",
        {"titel": "Aktiv", "sort": False, "klasse": "tabelle-spalte-aktiv"},
+       "Nächster Versand",
        "Letzte Ausführung",
        {"titel": "Aktionen", "sort": False}],
       leer="Keine Aussendungen vorhanden."
@@ -113,15 +131,13 @@
           <tr data-id="{{ a.id }}">
             <td>{{ a.subject }}</td>
             <td>
-              {% if a.frequenz in ['weekly', 'monthly', 'daily', 'yearly'] %}
-                {{ a.frequenz }}
-              {% else %}
-                alle {{ a.frequenz }} Tage
-              {% endif %}
+              {{ rhythmus_text(a.frequenz) }}
             </td>
             <td>
               {% if a.alle_mitglieder %}
                 Alle aktiven Mitglieder
+              {% elif not a.member_days %}
+                Geschwärzte Mitglieder
               {% else %}
                 Konsumenten ({{ a.member_days }} Tage)
               {% endif %}
@@ -133,6 +149,9 @@
                        style="cursor:pointer; width:2.5em; height:1.3em;">
               </div>
             </td>
+            <td class="next-run" style="font-size:.9em;" data-wert="{{ a.next_run.isoformat() if a.aktiv and a.next_run else '' }}">
+              {% if a.aktiv and a.next_run %}{{ a.next_run|local_time }}{% else %}—{% endif %}
+            </td>
             <td class="text-muted" style="font-size:.9em;" data-wert="{{ a.last_run.isoformat() if a.last_run else '' }}">
               {% if a.last_run %}{{ a.last_run|local_time }}{% else %}—{% endif %}
             </td>
@@ -143,6 +162,31 @@
                 <button class="btn btn-sm btn-outline-danger delete-btn">🗑</button>
               </div>
             </td>
+          </tr>
+          {% endfor %}
+    {% endcall %}
+  </div>
+
+  <!-- ===== PROTOKOLL ===== -->
+  <h4 class="mt-4">Versandprotokoll</h4>
+  <p class="text-muted">Die letzten 100 Aussendungen und die letzten 100 Benachrichtigungen. Texte und Empfänger werden nach 90 Tagen gelöscht.</p>
+  <div class="card">
+    {% call tabelle(
+      "protokoll-tabelle",
+      ["Ausgelöst", "Art", "Betreff", "Vorlage", "Empfänger", "Gesendet", "Wartet", "Fehler", "Ohne Adresse"],
+      suche="Protokoll durchsuchen...", hoehe="60vh", leer="Noch nichts verschickt."
+    ) %}
+          {% for v in protokoll %}
+          <tr data-href="{{ url_for('admin.aussendungen.versand_details', mail_id=v.id) }}">
+            <td data-wert="{{ v.erstellt_am.isoformat() }}">{{ v.erstellt_am|local_time }}</td>
+            <td>{{ arten[v.art] }}</td>
+            <td>{{ v.betreff }}</td>
+            <td>{{ verwendete_vorlagen.get(v.id, "—") }}</td>
+            <td>{{ v.empfaenger }}</td>
+            <td>{{ v.gesendet }}</td>
+            <td>{{ v.offen }}</td>
+            <td{% if v.fehler %} class="text-danger fw-bold"{% endif %}>{{ v.fehler }}</td>
+            <td>{{ v.ohne_adresse }}</td>
           </tr>
           {% endfor %}
     {% endcall %}
@@ -175,20 +219,13 @@
 
 {# ─── Script in {% block scripts %} → läuft NACH bootstrap.bundle.min.js ─── #}
 {% block scripts %}
+<script src="{{ url_for('static', filename='js/vorlagen.js') }}"></script>
 <script>
 document.addEventListener("DOMContentLoaded", function () {
 
   /* ── Bootstrap Modal lazy init ── */
   function getConfirmModal() {
     return bootstrap.Modal.getOrCreateInstance(document.getElementById("confirmModal"));
-  }
-
-  /* ── Frequenz → Tage ── */
-  function freqToDays(f) {
-    const map = { daily: 1, weekly: 7, monthly: 30, yearly: 365 };
-    if (map[f] !== undefined) return map[f];
-    const n = parseInt(f);
-    return isNaN(n) ? 7 : n;
   }
 
   /* ── Toast ── */
@@ -204,7 +241,10 @@ document.addEventListener("DOMContentLoaded", function () {
     var bg = type === "success" ? "bg-success" : type === "error" ? "bg-danger" : "bg-primary";
     var el = document.createElement("div");
     el.className = "toast show text-white border-0 mb-2 " + bg;
-    el.innerHTML = '<div class="toast-body">' + msg + "</div>";
+    var body = document.createElement("div");
+    body.className = "toast-body";
+    body.textContent = msg;
+    el.appendChild(body);
     container.appendChild(el);
     setTimeout(function () {
       el.style.transition = "opacity .8s";
@@ -218,7 +258,13 @@ document.addEventListener("DOMContentLoaded", function () {
   ══════════════════════════════════════════════ */
   var fSubject      = document.getElementById("f-subject");
   var fMessage      = document.getElementById("f-message");
-  var fFrequenz     = document.getElementById("f-frequenz");
+  var fRhythmus     = document.getElementById("f-rhythmus");
+  var fRhythmusZahl = {
+    tage:  document.getElementById("f-tage"),
+    woche: document.getElementById("f-wochentag"),
+    monat: document.getElementById("f-monatstag"),
+  };
+  var fNextRun      = document.getElementById("f-next-run");
   var fDays         = document.getElementById("f-days");
   var fDaysHint     = document.getElementById("f-days-hint");
   var fDaysLabel    = document.getElementById("f-days-label");
@@ -229,17 +275,53 @@ document.addEventListener("DOMContentLoaded", function () {
   var fResetBtn     = document.getElementById("form-reset-btn");
   var fFormTitle    = document.getElementById("form-title");
   var fEmpfAlle     = document.getElementById("f-empf-alle");
+  var fEmpfSchwarz  = document.getElementById("f-empf-geschwaerzt");
   var fEmpfKons     = document.getElementById("f-empf-konsumenten");
-  var fBrevoTpl     = document.getElementById("f-brevo-template");
+  var fVorlage      = document.getElementById("f-vorlage");
 
   var editingId = null;
 
+  /* ── Rhythmus: so wie in utils/rhythmus.py gespeichert ── */
+  function frequenz() {
+    var zahl = fRhythmusZahl[fRhythmus.value].value;
+    return fRhythmus.value === "tage" ? zahl : fRhythmus.value + ":" + zahl;
+  }
+
+  function intervallTage() {
+    return { tage: parseInt(fRhythmusZahl.tage.value) || 7, woche: 7, monat: 31 }[fRhythmus.value];
+  }
+
+  function zeigeRhythmus() {
+    for (var art in fRhythmusZahl) {
+      fRhythmusZahl[art].style.display = art === fRhythmus.value ? "" : "none";
+    }
+    document.getElementById("f-monat-hint").style.display = fRhythmus.value === "monat" ? "" : "none";
+  }
+
+  async function rhythmusGeaendert() {
+    zeigeRhythmus();
+    if (fEmpfKons.checked) { fDays.value = intervallTage(); }
+    updateDaysHint();
+    var res = await fetch("/admin/aussendungen/termin?frequenz=" + encodeURIComponent(frequenz()));
+    fNextRun.value = (await res.json()).next_run;
+  }
+
+  fRhythmus.addEventListener("change", rhythmusGeaendert);
+  Object.values(fRhythmusZahl).forEach(function (feld) {
+    feld.addEventListener("change", rhythmusGeaendert);
+  });
+
+  /* 0 Tage heißt: geschwärzte Mitglieder */
+  function empfaengerTage() {
+    return fEmpfSchwarz.checked ? 0 : parseInt(fDays.value) || intervallTage();
+  }
+
   /* ── Tage-Hinweis aktualisieren ── */
   function updateDaysHint() {
-    var interval = freqToDays(fFrequenz.value.trim());
+    var interval = intervallTage();
     var days = parseInt(fDays.value) || interval;
     fDaysLabel.textContent = days;
-    if (!fEmpfAlle.checked && days < interval) {
+    if (fEmpfKons.checked && days < interval) {
       fDays.value = interval;
       fDaysHint.textContent = "Muss ≥ Intervall (" + interval + " Tage) sein";
       fDaysHint.className = "text-warning small";
@@ -251,23 +333,17 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   fDays.addEventListener("change", function () {
-    var interval = freqToDays(fFrequenz.value.trim());
-    if (parseInt(fDays.value) < interval && !fEmpfAlle.checked) {
+    var interval = intervallTage();
+    if (parseInt(fDays.value) < interval && fEmpfKons.checked) {
       fDays.value = interval;
     }
-    updateDaysHint();
-  });
-
-  fFrequenz.addEventListener("input", function () {
-    var interval = freqToDays(fFrequenz.value.trim());
-    if (!fEmpfAlle.checked) { fDays.value = interval; }
     updateDaysHint();
   });
 
   /* ── Empfänger-Radiobuttons ── */
   document.querySelectorAll('input[name="f-empfaenger"]').forEach(function (r) {
     r.addEventListener("change", function () {
-      fDaysWrap.style.display = fEmpfAlle.checked ? "none" : "";
+      fDaysWrap.style.display = fEmpfKons.checked ? "" : "none";
       updateDaysHint();
     });
   });
@@ -279,6 +355,7 @@ document.addEventListener("DOMContentLoaded", function () {
       : "📤 Jetzt senden";
   });
 
+  zeigeRhythmus();
   updateDaysHint();
 
   /* ══════════════════════════════════════════════
@@ -294,9 +371,9 @@ document.addEventListener("DOMContentLoaded", function () {
       return;
     }
     var alle    = fEmpfAlle.checked;
-    var days    = parseInt(fDays.value) || freqToDays(fFrequenz.value.trim());
+    var days    = empfaengerTage();
     var test    = fTestReceiver.value.trim();
-    var tpl     = fBrevoTpl.value.trim();
+    var tpl     = fVorlage.value;
 
     pendingFormPayload = {
       subject: subject,
@@ -304,7 +381,7 @@ document.addEventListener("DOMContentLoaded", function () {
       days: days,
       alle_mitglieder: alle,
       test_receiver: test,
-      brevo_template: tpl || null,
+      vorlage: tpl,
     };
 
     if (test) {
@@ -373,14 +450,13 @@ document.addEventListener("DOMContentLoaded", function () {
       showToast("Betreff und Nachricht sind erforderlich.", "error");
       return;
     }
-    var frequenz = fFrequenz.value.trim();
     var alle     = fEmpfAlle.checked;
-    var days     = parseInt(fDays.value) || freqToDays(frequenz);
-    var tpl      = fBrevoTpl.value.trim();
+    var days     = empfaengerTage();
+    var tpl      = fVorlage.value;
 
     var payload = {
-      subject: subject, message: message, frequenz: frequenz,
-      days: days, alle_mitglieder: alle, brevo_template: tpl || null,
+      subject: subject, message: message, frequenz: frequenz(), next_run: fNextRun.value,
+      days: days, alle_mitglieder: alle, vorlage: tpl,
     };
 
     var url = editingId
@@ -410,9 +486,12 @@ document.addEventListener("DOMContentLoaded", function () {
     editingId = null;
     fSubject.value  = "";
     fMessage.value  = "";
-    fFrequenz.value = "7";
+    fRhythmus.value = "tage";
+    fRhythmusZahl.tage.value = "7";
+    fNextRun.value  = "{{ erster_termin }}";
+    zeigeRhythmus();
     fDays.value     = "7";
-    fBrevoTpl.value = "";
+    fVorlage.value = "";
     fTestReceiver.value = "";
     fEmpfKons.checked = true;
     fDaysWrap.style.display = "";
@@ -448,7 +527,9 @@ document.addEventListener("DOMContentLoaded", function () {
       if (!data.success) {
         e.target.checked = !e.target.checked;
         showToast("Fehler beim Umschalten.", "error");
+        return;
       }
+      row.querySelector(".next-run").textContent = data.next_run;
     });
 
     /* Bearbeiten */
@@ -461,12 +542,18 @@ document.addEventListener("DOMContentLoaded", function () {
       editingId = id;
       fSubject.value  = a.subject;
       fMessage.value  = a.message;
-      fFrequenz.value = a.frequenz;
-      fDays.value     = a.member_days;
-      fBrevoTpl.value = a.brevo_template != null ? a.brevo_template : "";
+      fRhythmus.value = a.rhythmus;
+      fRhythmusZahl[a.rhythmus].value = a.rhythmus_zahl;
+      fNextRun.value  = a.next_run;
+      zeigeRhythmus();
+      fDays.value     = a.member_days || intervallTage();
+      setVorlage(fVorlage, a.vorlage);
 
       if (a.alle_mitglieder) {
         fEmpfAlle.checked = true;
+        fDaysWrap.style.display = "none";
+      } else if (a.member_days === 0) {
+        fEmpfSchwarz.checked = true;
         fDaysWrap.style.display = "none";
       } else {
         fEmpfKons.checked = true;

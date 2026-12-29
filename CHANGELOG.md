@@ -2,9 +2,47 @@
 
 Upgrade-Anleitungen pro Version stehen in [`docs/`](docs/).
 
-## [2.3.0] – unveröffentlicht
+## [2.4.0] – unveröffentlicht
 
-Stand: Branch `creotorium`, 28 Commits vor `master` (v2.2.0). Anleitung für Standorte: [docs/upgrade-v2.3.md](docs/upgrade-v2.3.md).
+Anleitung für Standorte: [docs/upgrade-v2.4.md](docs/upgrade-v2.4.md).
+
+### Neu
+- **Versand über SMTP (#43):** Ist `SMTP_HOST` gesetzt, gehen alle Mails über SMTP, sonst über die Brevo-API. Vorlagen sind Jinja-Dateien aus `static/mail/` oder Vorlagen bei Brevo, die Auswahl zeigt die Herkunft. Neue Spalte `aussendung.mail_vorlage`, Migration `f2a3b4c5d6e7`. Code in `utils/smtp.py` und `utils/vorlagen.py`. (771764c)
+- **Warteschlange für Mails (#35, #14):** Neue Tabelle `mail`, Migration `e1f2a3b4c5d6`. Der Job „mails“ verschickt sie jede Minute. Buchungen warten nie auf den Mailserver, und nach einem Abbruch geht keine Mail doppelt raus. Code in `utils/mails.py`. (8c3bc31)
+- **Aussendungen (#35):** „Nächster Versand“ ist einstellbar und löst den Versand aus. Rhythmus alle X Tage, an einem Wochentag oder an einem Tag im Monat. Neue Spalte `aussendung.next_run`, Migration `d0e1f2a3b4c5`. Code in `utils/rhythmus.py`. (327a33a)
+- **Versandprotokoll (#35):** Übersicht unter „Aussendungen“, Details je Mail. Texte und Empfänger werden nach 90 Tagen gelöscht. (97ad10f)
+- **Mails bei Schwärzung und Aufbuchung (#14):** einzeln einschaltbar, mit eigener Vorlage, Standard aus. Alle Änderungen an Guthaben und Schwärzung laufen jetzt über `utils/benachrichtigung.py`. (735f9da)
+- **Empfänger „Geschwärzte Mitglieder“ (#14)** für Aussendungen. (1f80abf)
+- **Mail an die Admins (#14),** wenn eine Aussendung fehlschlägt, an eine oder mehrere Adressen. (60158fb)
+- **QR-Code zum Überweisen (#36):** Pop-up auf der Buchen-Seite und Code in Mails an Mitglieder, die im Minus oder geschwärzt sind. Der Verwendungszweck passt zur Auto-Aufbuchung. Ist ein Name nicht eindeutig, nimmt der Code den Spitznamen oder entfällt. Neues Paket `segno`, Code in `utils/ueberweisung.py`. (cd38107, da6b7fc)
+- **„Antworten an“ (#43):** eigene Adresse für Antworten auf alle Mails. (bc953dc)
+- **Mail-Vorlage mit Header und Footer (#43):** Farben aus `style.css`, Betreff im Header, Verein, Anschrift, Empfänger und Logo im Footer. Eigene Vorlagen für Schwärzung, Aufbuchung, fehlgeschlagene Aussendung und eine Aussendung ohne Tabelle (`guthaben.html`). (dd604d6)
+
+### Geändert
+- Nachricht und Artikelnamen werden in Mails escapt. HTML im Nachrichtentext wirkt nicht mehr. (5dece12)
+- Neue Aussendungen gehen zum angezeigten Termin raus und nicht mehr sofort nach dem Speichern. (327a33a)
+- Die Empfängerzahl vor dem Senden zählt nur Mitglieder mit E-Mail-Adresse. (8c3bc31)
+- `flask backup` und das Excel-Backup enthalten die Tabelle `mail` nicht, damit eine Wiederherstellung keine alten Mails verschickt. (8c3bc31)
+
+### Behoben
+- Buchen-Seite: „×“ entfernt den richtigen Artikel, „−“ funktioniert auch bei Menge 1. (d56bde3)
+- Buchungen auf inaktive Mitglieder oder Artikel werden abgelehnt. (064a11b)
+- Rhythmus „0“ wird abgelehnt, er hat bisher jede Minute verschickt. (327a33a)
+- Die Barliste scrollt nicht mehr. Das Cookie heißt jetzt `kachel_limit`. (359e7f1)
+- Buchen-Seite: Artikel und „Buchen“ schließen oben gleich ab. (d6ab177)
+
+### Doku und Sonstiges
+- Das Readme nennt die richtigen Werte für Brevo-Vorlagen.
+
+### Bekannte Probleme
+- **Auto-Aufbuchung, Namenssuche:** Bleibt wie in 2.3.0, bei mehreren Treffern wird auf den ersten gebucht. `test_partial_name_is_not_booked` und `test_ambiguous_member_match_skips_booking` schlagen deshalb weiter fehl.
+- **Schwärzung von Hand:** Wer von Hand geschwärzt wurde und kein Schwärzungslimit hat, wird durch die nächste Buchung wieder entschwärzt.
+- Nach dem Einspielen eines Backups kann eine inzwischen fällige Aussendung noch einmal rausgehen, siehe Upgrade-Anleitung.
+- Die drei `create_backup`-Tests in `tests/test_backup.py` brauchen `pg_dump` lokal und laufen nicht unter Windows.
+
+## [2.3.0] – 2026-11-23
+
+Anleitung für Standorte: [docs/upgrade-v2.3.md](docs/upgrade-v2.3.md).
 
 ### Neu
 - **Zeitzonen (#32):** In der Datenbank liegt alles als `timestamptz` in UTC. Anzeige, Eingabe und Excel nutzen die Ortszeit aus `APP_TIMEZONE` (Standard `Europe/Vienna`). Die DB-Session läuft in dieser Zeitzone, deshalb rechnen gespeicherte Berichte ohne Änderung in Ortszeit. Helfer in `utils/zeit.py`, Typ `UTCDateTime` in `models.py`, Migration `b8c9d0e1f2a3`. (8981c76)

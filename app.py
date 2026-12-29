@@ -181,6 +181,7 @@ def start_scheduler(app):
 
     from blueprints.admin.aussendungen import cronjob as aussendungen_cronjob
     from utils.auto_aufbuchung import cronjob as auto_aufbuchung_cronjob
+    from utils.mails import cronjob as mails_cronjob
     from flask_apscheduler import APScheduler
 
     scheduler = APScheduler()
@@ -188,6 +189,12 @@ def start_scheduler(app):
     scheduler.add_job(
         id="aussendungen",
         func=lambda: aussendungen_cronjob(app),
+        trigger="interval",
+        seconds=60,
+    )
+    scheduler.add_job(
+        id="mails",
+        func=lambda: mails_cronjob(app),
         trigger="interval",
         seconds=60,
     )

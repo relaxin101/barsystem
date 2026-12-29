@@ -1,0 +1,8 @@
+{# Standard für Aussendungen: Guthaben und Tabelle mit dem Verbrauch #}
+{% extends "layout.jinja" %}
+{% block verbrauch %}
+{% if params.verbrauch %}
+<p>Eingezahlt: {{ params.gutschrift }}<br>Verbraucht: {{ params.abbuchung }}</p>
+{{ params.verbrauch }}
+{% endif %}
+{% endblock %}

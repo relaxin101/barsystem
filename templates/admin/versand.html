@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% from "macros/tabelle.html" import tabelle %}
+
+{% block content %}
+<div class="container-fluid mt-4">
+  <div class="d-flex justify-content-between align-items-center mb-4">
+    <h2 class="mb-0">{{ mail.betreff }}</h2>
+    <a href="{{ url_for('admin.aussendungen.index') }}" class="btn btn-secondary">&larr; Zurück</a>
+  </div>
+
+  <p class="text-muted">{{ arten[mail.art] }}, ausgelöst am {{ mail.erstellt_am|local_time }}{% if vorlage %}, Vorlage: {{ vorlage }}{% endif %}</p>
+
+  <div class="card mb-4">
+    <div class="card-header"><strong>Text</strong></div>
+    <div class="card-body" style="white-space:pre-wrap;">{{ nachricht if nachricht is not none else "Nach 90 Tagen gelöscht." }}</div>
+  </div>
+
+  <div class="card">
+    {% call tabelle(
+      "versand-tabelle", ["Name", "E-Mail", "Status", "Gesendet am", "Fehler"],
+      suche="Empfänger suchen...", hoehe="70vh"
+    ) %}
+      {% for m in mails %}
+      <tr>
+        <td>{{ m.empfaenger_name or "—" }}</td>
+        <td>{{ m.empfaenger or "—" }}</td>
+        <td>{{ status[m.status] }}</td>
+        <td data-wert="{{ m.gesendet_am.isoformat() if m.gesendet_am else '' }}">{{ m.gesendet_am|local_time or "—" }}</td>
+        <td>{{ m.fehler or "" }}</td>
+      </tr>
+      {% endfor %}
+    {% endcall %}
+  </div>
+</div>
+{% endblock %}

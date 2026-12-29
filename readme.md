@@ -70,14 +70,36 @@ Falls `static/img/logo.png` existiert, wird es im Header neben der Überschrift 
 
 ## Features
 ### Email Aussendungen
-Mittels [Brevo](https://www.brevo.com/de/) können regelmäßige Aussendungen angelegt und verschickt werden.
-Hierfür muss ein Brevo-Mail-Template angelegt werden, dass die parameter params.subject, params.recipient_name, params.amount (aktuelles guthaben) und params.message injected bekommt.
+Regelmäßige Aussendungen an Mitglieder, dazu auf Wunsch Mails bei Schwärzung und Aufbuchung. Es gibt zwei Wege, einer davon reicht:
+- **SMTP:** eigener Mailserver oder das Relay von Brevo, Werte `SMTP_*` in der `.env`. Ist `SMTP_HOST` gesetzt, gilt immer SMTP. Vorlagen sind Jinja-Dateien.
+- **Brevo-API:** [Brevo](https://www.brevo.com/de/) mit `BREVO_SECRET`. Vorlagen kommen von Brevo oder sind Jinja-Dateien.
+
+Jinja-Vorlagen liegen als `*.html` in `static/mail/`. Für eine eigene Vorlage `standard.html` unter neuem Namen kopieren, sie steht danach sofort zur Auswahl. Vereinsname und Anschrift für den Footer trägst du oben in `static/mail/layout.jinja` ein, sie gelten für alle Vorlagen. Die Farben kommen aus `static/css/style.css`, das Logo aus `static/img/logo.png` (nur bei SMTP, am besten ein kleines Bild, es hängt an jeder Mail). Der Ordner ist ohne Anmeldung abrufbar, also keine Zugangsdaten hineinschreiben.
+
+Beide Arten von Vorlagen bekommen diese Werte:
+
+| Wert | Inhalt |
+|---|---|
+| `params.title` | Betreff |
+| `params.name` | Name des Mitglieds |
+| `params.email` | E-Mail-Adresse des Mitglieds |
+| `params.logo` | wahr, wenn das Logo mitgeschickt werden kann, dann `<img src="cid:logo">` (nur Jinja) |
+| `params.amount` | aktuelles Guthaben |
+| `params.message` | Nachricht |
+| `params.verbrauch` | Tabelle der gebuchten Artikel, nur bei Aussendungen an Konsumenten |
+| `params.gutschrift`, `params.abbuchung` | Summen im selben Zeitraum |
+| `params.qr` | QR-Code zum Überweisen, nur im Minus oder bei Schwärzung |
+
+In Brevo-Vorlagen brauchen `message`, `verbrauch` und `qr` den Zusatz `|safe`, weil sie HTML enthalten, z. B. `{{ params.message|safe }}`.
 
 ### Abrechnungen über einen bestimmten Zeitraum
 Buchungen können zu Abrechnungen gruppiert werden um einen Überblick zu bekommen wie viel in einem bestimmten Zeitraum eingenommen wurde.
 
 ### Automatische Einzahlungen
 Regelmäßiges prüfen eines Email Postfachs um Einzahlungen automatisch zu erkennen.
+
+### QR-Code zum Überweisen
+Sind IBAN und Empfänger eingetragen, zeigt die Buchen-Seite einen QR-Code für die Banking-App. Der Verwendungszweck ist so vorbelegt, dass die automatische Einzahlung das Mitglied erkennt. Dafür muss er zu `AUTO_KONTO_REGEX` passen.
 
 ## Nützliche Berichte
 Für die Bericht-Verwaltung sind hier mal ein paar Queries, die prbly häufiger gebraucht werden.

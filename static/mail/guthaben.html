@@ -1,0 +1,8 @@
+{# Für Aussendungen: nur Guthaben und Summen, ohne Tabelle #}
+{% extends "layout.jinja" %}
+{% block verbrauch %}
+{# Ohne Zeitraum ("Alle aktiven", "Geschwärzte Mitglieder") sind beide Summen 0 #}
+{% if params.gutschrift != "€ 0,00" or params.abbuchung != "€ 0,00" %}
+<p>Eingezahlt: {{ params.gutschrift }}<br>Verbraucht: {{ params.abbuchung }}</p>
+{% endif %}
+{% endblock %}

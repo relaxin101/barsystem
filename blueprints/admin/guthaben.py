@@ -5,7 +5,8 @@ from flask_login import login_required
 import pandas as pd
 
 from models import db, Buchung, Mitglied
-from utils.admin import calc_blacklist, export_df_to_excel, mitglied_sperren
+from utils.admin import export_df_to_excel, mitglied_sperren
+from utils.benachrichtigung import blacklist_setzen, guthaben_aendern
 from utils.zeit import utcnow
 
 guthaben_bp = Blueprint("guthaben", __name__, url_prefix="/guthaben")
@@ -22,8 +23,8 @@ def guthaben_management():
 @login_required
 def mitglied_blacklist_toggle(mitglied_id):
     data = request.get_json()
-    mitglied = Mitglied.query.get_or_404(mitglied_id)
-    mitglied.blacklist = bool(data.get("blacklist"))
+    mitglied = mitglied_sperren(mitglied_id) or abort(404)
+    blacklist_setzen(mitglied, bool(data.get("blacklist")))
     db.session.commit()
     return jsonify({"success": True, "blacklist": mitglied.blacklist})
 
@@ -69,8 +70,7 @@ def guthaben_import():
 
             mitglied = mitglied_sperren(mitglied_id)
             if mitglied:
-                mitglied.blacklist = calc_blacklist(mitglied, betrag)
-                mitglied.guthaben += betrag
+                guthaben_aendern(mitglied, betrag)
 
                 buchung = Buchung(
                     mitglied_id=mitglied.id,
@@ -114,8 +114,7 @@ def aufbuchung(mitglied_id):
     try:
         betrag_cent = int(round(float(betrag) * 100, 0))
 
-        mitglied.blacklist = calc_blacklist(mitglied, betrag_cent)
-        mitglied.guthaben += betrag_cent
+        guthaben_aendern(mitglied, betrag_cent, bestaetigen=True)
 
         buchung = Buchung(
             mitglied_id=mitglied.id,

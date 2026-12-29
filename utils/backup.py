@@ -45,6 +45,8 @@ def create_backup(database_uri, output_dir):
     cmd = [
         "pg_dump",
         "--no-password",
+        # Sonst gingen nach einer Wiederherstellung alte, noch offene Mails raus
+        "--exclude-table-data=mail",
         "-h", url.host or "localhost",
         "-p", str(url.port or 5432),
         "-U", url.username or "postgres",

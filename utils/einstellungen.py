@@ -6,7 +6,7 @@ Standardwert. Bestehende Standorte laufen also ohne Zutun aus ihrer .env weiter.
 Gelesen wird pro Request bzw. Scheduler-Lauf frisch aus der Datenbank. app.config
 ginge nicht: jeder der Gunicorn-Worker hat seine eigene Kopie.
 
-Zugangsdaten (BREVO_SECRET, IMAP_*) sind bewusst nicht hier, sie landen sonst in
+Zugangsdaten (BREVO_SECRET, SMTP_*, IMAP_*) sind bewusst nicht hier, sie landen sonst in
 jedem Datenbank-Backup. Siehe ENV_ONLY.
 """
 
@@ -18,6 +18,7 @@ from flask import g
 from sqlalchemy import select
 
 from models import db, Einstellung
+from utils import vorlagen
 from utils.zeit import utcnow
 
 
@@ -26,11 +27,12 @@ class Definition:
     key: str
     label: str
     gruppe: str
-    typ: str = "text"  # text, zahl, euro, regex
+    typ: str = "text"  # text, zahl, euro, regex, vorlage, ja_nein, adresse, adressen, iban
     standard: object = None
     superuser: bool = False
     minimum: int = None
     maximum: int = None
+    laenge: int = None  # höchste Anzahl Zeichen
     hilfe: str = ""
 
 
@@ -38,7 +40,9 @@ MAX_EURO = 100000
 
 GRUPPE_ALLGEMEIN = "Allgemein"
 GRUPPE_AUSSENDUNGEN = "Aussendungen"
+GRUPPE_BENACHRICHTIGUNGEN = "Benachrichtigungen"
 GRUPPE_AUTO = "Auto-Aufbuchung"
+GRUPPE_QR = "Überweisung per QR-Code"
 
 DEFINITIONEN = {d.key: d for d in (
     Definition("SCHWAERZUNGS_TEXT", "Schwärzungstext", GRUPPE_ALLGEMEIN, standard="Du bist geschwärzt!"),
@@ -59,9 +63,42 @@ DEFINITIONEN = {d.key: d for d in (
         standard=12, minimum=1, maximum=87600,
     ),
 
-    Definition("BREVO_SENDER_MAIL", "Absender-Adresse", GRUPPE_AUSSENDUNGEN, superuser=True, hilfe="Muss bei Brevo freigeschaltet sein."),
+    Definition("BREVO_SENDER_MAIL", "Absender-Adresse", GRUPPE_AUSSENDUNGEN, superuser=True, hilfe="Bei Brevo muss sie freigeschaltet sein, bei SMTP zum Login passen."),
     Definition("BREVO_SENDER_NAME", "Absender-Name", GRUPPE_AUSSENDUNGEN, superuser=True),
-    Definition("BREVO_TEMPLATE", "Standard-Template (ID)", GRUPPE_AUSSENDUNGEN, typ="zahl", standard=0, superuser=True, minimum=0),
+    Definition(
+        "ANTWORT_ADRESSE", "Antworten an", GRUPPE_AUSSENDUNGEN, typ="adresse", superuser=True,
+        hilfe="Hierhin gehen Antworten auf alle Mails. Leer heißt: an die Absender-Adresse.",
+    ),
+    Definition(
+        "BREVO_TEMPLATE", "Standard-Vorlage", GRUPPE_AUSSENDUNGEN, typ="vorlage", standard="jinja:standard.html",
+        superuser=True, hilfe="Gilt für Aussendungen ohne eigene Vorlage.",
+    ),
+    Definition(
+        "SMTP_MAILS_PRO_MINUTE", "SMTP: Mails pro Minute", GRUPPE_AUSSENDUNGEN, typ="zahl", standard=5,
+        superuser=True, minimum=1, maximum=100,
+        hilfe="Viele Mailserver sperren bei zu vielen Mails. Gilt nicht für die Brevo-API.",
+    ),
+
+    Definition(
+        "MAIL_BEI_SCHWAERZUNG", "Mail bei Schwärzung", GRUPPE_BENACHRICHTIGUNGEN, typ="ja_nein", standard=0,
+        hilfe="Einmal, sobald ein Mitglied geschwärzt wird.",
+    ),
+    Definition(
+        "VORLAGE_SCHWAERZUNG", "Vorlage bei Schwärzung", GRUPPE_BENACHRICHTIGUNGEN, typ="vorlage",
+        standard="jinja:schwaerzung.html",
+    ),
+    Definition(
+        "MAIL_BEI_AUFBUCHUNG", "Mail bei Aufbuchung", GRUPPE_BENACHRICHTIGUNGEN, typ="ja_nein", standard=0,
+        hilfe="Bei automatischen und manuellen Aufbuchungen, nicht beim Excel-Import.",
+    ),
+    Definition(
+        "VORLAGE_AUFBUCHUNG", "Vorlage bei Aufbuchung", GRUPPE_BENACHRICHTIGUNGEN, typ="vorlage",
+        standard="jinja:aufbuchung.html",
+    ),
+    Definition(
+        "ADMIN_ADRESSEN", "Admin-Adressen", GRUPPE_BENACHRICHTIGUNGEN, typ="adressen",
+        hilfe="Bekommen eine Mail, wenn eine Aussendung fehlschlägt. Mehrere mit Komma trennen, leer heißt: keine Mail.",
+    ),
 
     Definition(
         "AUTO_SENDER", "Absender der Bank", GRUPPE_AUTO, superuser=True,
@@ -72,6 +109,22 @@ DEFINITIONEN = {d.key: d for d in (
     Definition("AUTO_KONTO_GROUP", "Gruppe im Konto-Regex", GRUPPE_AUTO, typ="zahl", standard=1, superuser=True, minimum=0),
     Definition("AUTO_BETRAG_REGEX", "Regex für den Betrag", GRUPPE_AUTO, typ="regex", superuser=True, hilfe="Leer deaktiviert die Auto-Aufbuchung."),
     Definition("AUTO_BETRAG_GROUP", "Gruppe im Betrag-Regex", GRUPPE_AUTO, typ="zahl", standard=1, superuser=True, minimum=0),
+
+    Definition(
+        "QR_IBAN", "IBAN", GRUPPE_QR, typ="iban", superuser=True,
+        hilfe="Ohne IBAN und Empfänger gibt es keinen QR-Code.",
+    ),
+    Definition("QR_EMPFAENGER", "Empfänger", GRUPPE_QR, superuser=True, laenge=70, hilfe="Name des Kontos."),
+    Definition(
+        "QR_ZWECK", "Verwendungszweck", GRUPPE_QR, superuser=True, standard="BS {name}", laenge=70,
+        hilfe="{name} wird ersetzt. Muss zum Regex der Auto-Aufbuchung passen.",
+    ),
+    Definition(
+        "QR_AUFSCHLAG", "Aufschlag auf die Schulden (€)", GRUPPE_QR, typ="euro", standard=10, superuser=True, minimum=0,
+    ),
+    Definition(
+        "QR_STANDARDBETRAG", "Betrag ohne Schulden (€)", GRUPPE_QR, typ="euro", standard=20, superuser=True, minimum=1,
+    ),
 )}
 
 _REGEX_GRUPPEN = (
@@ -94,6 +147,10 @@ ENV_ONLY = {
     "DATABASE_USERNAME": False,
     "DATABASE_PASSWORD": True,
     "BREVO_SECRET": True,
+    "SMTP_HOST": False,
+    "SMTP_PORT": False,
+    "SMTP_USER": False,
+    "SMTP_PASSWORD": True,
     "IMAP_HOST": False,
     "IMAP_PORT": False,
     "IMAP_USER": False,
@@ -111,14 +168,17 @@ def _db_werte():
 
 def rohwert(key):
     """Aktueller Wert als Text, so wie er im Formular steht."""
+    standard = DEFINITIONEN[key].standard
     werte = _db_werte()
     if key in werte:
-        return werte[key] or ""  # das Excel-Backup macht aus "" None
-    wert = os.environ.get(key)
-    if wert is not None:
-        return wert
-    standard = DEFINITIONEN[key].standard
-    return "" if standard is None else str(standard)
+        wert = werte[key] or ""  # das Excel-Backup macht aus "" None
+    else:
+        wert = os.environ.get(key)
+    if DEFINITIONEN[key].typ == "vorlage" and (wert or "").isdigit():
+        wert = f"brevo:{int(wert)}" if int(wert) else ""  # bis v2.3 stand hier nur die Brevo-ID
+    if wert is None or (DEFINITIONEN[key].typ == "vorlage" and not wert):
+        return "" if standard is None else str(standard)
+    return wert
 
 
 def einstellung(key):
@@ -127,8 +187,12 @@ def einstellung(key):
     wert = rohwert(key)
     if definition.typ == "zahl":
         return int(wert) if wert else definition.standard
+    if definition.typ == "ja_nein":
+        return wert == "1"
+    if definition.typ == "adressen":
+        return adressen(wert)
     if definition.typ == "euro":
-        return round(float(wert) * 100) if wert else None
+        return round(float(wert.replace(",", ".")) * 100) if wert else None
     return wert
 
 
@@ -138,7 +202,24 @@ def quelle(key):
     return ".env" if key in os.environ else "Standard"
 
 
+def adressen(wert):
+    """"a@x.at, b@x.at" -> Liste ohne Leerzeichen und Doppelte."""
+    return list(dict.fromkeys(a.strip() for a in wert.split(",") if a.strip()))
+
+
+def iban_gueltig(iban):
+    """Prüfziffer nach ISO 13616: Buchstaben als Zahlen, Rest bei 97 muss 1 sein."""
+    iban = iban.replace(" ", "").upper()
+    if not re.fullmatch(r"[A-Z]{2}\d{2}[A-Z0-9]{11,30}", iban):
+        return False
+    return int("".join(str(int(zeichen, 36)) for zeichen in iban[4:] + iban[:4])) % 97 == 1
+
+
 def _fehler_im_wert(definition, wert):
+    if definition.laenge and len(wert) > definition.laenge:
+        return f"Höchstens {definition.laenge} Zeichen."
+    if definition.key == "QR_ZWECK" and "{name}" not in wert:
+        return "{name} fehlt, sonst lässt sich die Überweisung keinem Mitglied zuordnen."
     if definition.typ == "zahl":
         try:
             zahl = int(wert)
@@ -155,6 +236,22 @@ def _fehler_im_wert(definition, wert):
             return "Bitte einen Betrag eingeben, z. B. -50."
         if not abs(betrag) <= MAX_EURO:  # so herum fällt auch nan durch
             return f"Der Betrag muss zwischen -{MAX_EURO} und {MAX_EURO} liegen."
+        if definition.minimum is not None and betrag < definition.minimum:
+            return f"Der Betrag muss mindestens {definition.minimum} € sein."
+    elif definition.typ == "iban" and wert and not iban_gueltig(wert):
+        return "Diese IBAN stimmt nicht, bitte auf Tippfehler prüfen."
+    elif definition.typ in ("adresse", "adressen"):
+        liste = adressen(wert) if definition.typ == "adressen" else [wert] if wert else []
+        falsch = [a for a in liste if not re.fullmatch(r"[^@\s,]+@[^@\s,]+\.[^@\s,]+", a)]
+        if falsch:
+            return f"Keine gültige E-Mail-Adresse: {', '.join(falsch)}"
+    elif definition.typ == "ja_nein" and wert not in ("0", "1"):
+        return "Bitte 0 oder 1 angeben."
+    elif definition.typ == "vorlage":
+        try:
+            vorlagen.zerlegen(wert)
+        except ValueError as e:
+            return str(e)
     elif definition.typ == "regex":
         try:
             re.compile(wert)

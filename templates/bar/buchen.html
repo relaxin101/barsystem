@@ -8,6 +8,11 @@
       {{ mitglied.name }}{% if mitglied.nickname %} ({{ mitglied.nickname }}){% endif %}:
       <span id="guthaben" class="fw-bold">€&nbsp;{{ (mitglied.guthaben/100)|float|float_format }}</span>
     </h3>
+    {% if ueberweisung %}
+    <button type="button" class="btn btn-primary ms-3" data-bs-toggle="modal" data-bs-target="#ueberweisungModal">
+      Überweisen
+    </button>
+    {% endif %}
     <a href="{{ url_for('bar.bar_interface') }}" class="btn btn-secondary ms-3">
       &larr; Zurück
     </a>
@@ -17,6 +22,12 @@
     <!-- Linke Seite: Produkte -->
     <div class="col-md-8 d-flex flex-column">
       {% if mitglied.blacklist %}
+      {% if ueberweisung %}
+      <button type="button" class="btn btn-success w-100 py-4 mb-3 fs-2 fw-bold"
+              data-bs-toggle="modal" data-bs-target="#ueberweisungModal">
+        Jetzt überweisen
+      </button>
+      {% endif %}
       {% if schwaerzungs_bild %}
       <div class="flex-grow-1 rounded d-flex justify-content-center align-items-center" style="background:#000; padding:5%;">
         <img src="{{ schwaerzungs_bild }}"
@@ -29,9 +40,7 @@
       </div>
       {% endif %}
       {% else %}
-      <div class="d-flex justify-content-between align-items-center mb-2">
-        <h5>Produkte</h5>
-      </div>
+      <h5>Produkte</h5>
 
       <div class="row g-3">
         {% for artikel in artikel_liste %}
@@ -78,6 +87,35 @@
     </div>
   </div>
 </div>
+
+{% if ueberweisung %}
+<div class="modal fade" id="ueberweisungModal" tabindex="-1" aria-labelledby="ueberweisungTitel" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" id="ueberweisungTitel">Guthaben überweisen</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Schließen"></button>
+      </div>
+      <div class="modal-body text-center">
+        {% if ueberweisung.svg %}
+        <p>Scanne den Code mit deiner Banking-App.</p>
+        {{ ueberweisung.svg|safe }}
+        <p class="mt-3 mb-1 fs-4 fw-bold">€&nbsp;{{ (ueberweisung.betrag/100)|float_format }}</p>
+        <p class="mb-1">An: {{ einstellung("QR_EMPFAENGER") }}</p>
+        <p class="mb-1">IBAN: {{ einstellung("QR_IBAN") }}</p>
+        <p class="mb-1">Verwendungszweck: <strong>{{ ueberweisung.zweck }}</strong></p>
+        <p class="text-muted mb-0">Den Betrag kannst du ändern, den Verwendungszweck bitte nicht.</p>
+        {% else %}
+        <p class="mb-0">Für dich lässt sich kein QR-Code erstellen, weil dein Name nicht eindeutig oder zu lang ist. Bitte wende dich an einen Admin.</p>
+        {% endif %}
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary btn-lg w-100" data-bs-dismiss="modal">Schließen</button>
+      </div>
+    </div>
+  </div>
+</div>
+{% endif %}
 
 <script>
 const mitgliedId = {{ mitglied.id }};
@@ -138,7 +176,7 @@ function renderBestellung() {
       if (item.menge > 1) {
         item.menge--;
       } else {
-        bestellung = bestellung.filter(b => b.artikelId !== item.artikelId);
+        bestellung.splice(bestellung.indexOf(item), 1);
       }
       renderBestellung();
     });
@@ -200,8 +238,7 @@ function renderBestellung() {
     removeBtn.style.flexShrink = "0";
     removeBtn.innerHTML = "×";
     removeBtn.addEventListener("click", () => {
-      id = bestellung.find(b => b.artikelId === item.artikelId);
-      bestellung.splice(id,1)
+      bestellung.splice(bestellung.indexOf(item), 1);
       renderBestellung();
     });
     rightDiv.appendChild(removeBtn);

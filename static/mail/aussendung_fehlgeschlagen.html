@@ -1,0 +1,5 @@
+{# Mail an die Admins, wenn eine Aussendung fehlschlägt #}
+{% extends "layout.jinja" %}
+{% block nachricht %}
+<div style="padding:12px 16px;border-left:6px solid {{ farben.bs_danger }};">{{ params.message }}</div>
+{% endblock %}

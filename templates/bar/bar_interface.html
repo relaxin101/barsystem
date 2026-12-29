@@ -1,6 +1,13 @@
 ﻿{% extends "base.html" %}
+{% block head_content %}
+<style>
+  /* Seite genau so hoch wie der Bildschirm, das Raster füllt den Rest unter der Kopfzeile */
+  .main-wrapper { height: 100vh; height: 100dvh; min-height: 0; display: flex; flex-direction: column; }
+  main { flex: 1; min-height: 0; }
+</style>
+{% endblock %}
 {% block content %}
-<div class="container-fluid mt-4 d-flex flex-column" style="height: calc(100vh - 100px);">
+<div class="container-fluid pt-4 h-100 d-flex flex-column">
   <h3 class="mb-3 text-center flex-shrink-0">Mitglieder suchen oder auswählen</h3>
 
   <input
@@ -17,7 +24,7 @@
 <script>
 let searchTimeout = null;
 let resizeTimeout = null;
-const COOKIE_NAME = "tile_limit";
+const COOKIE_NAME = "kachel_limit";  // bis v2.3 "tile_limit", dort steht eine zu hohe Anzahl
 
 function escapeHtml(str) {
   return String(str ?? "")
@@ -31,12 +38,12 @@ function goToMember(id) {
   window.location.href = `/bar/buchen?mitglied_id=${id}`;
 }
 
-// Cookie format: tile_limit=<n>-<w>x<h>. The viewport acts as invalidation
+// Cookie format: kachel_limit=<n>-<w>x<h>. The viewport acts as invalidation
 // key: rotating the display or swapping hardware changes w×h, the stale
 // count is discarded and the probe measurement runs again. Old-format
 // cookies (plain number) fail the regex and are treated as absent.
 function getTileLimit() {
-  const match = document.cookie.match(/(?:^|;\s*)tile_limit=(\d+)-(\d+)x(\d+)/);
+  const match = document.cookie.match(/(?:^|;\s*)kachel_limit=(\d+)-(\d+)x(\d+)/);
   if (!match) return null;
   const [, n, w, h] = match;
   if (parseInt(w, 10) !== window.innerWidth || parseInt(h, 10) !== window.innerHeight) {
@@ -64,8 +71,8 @@ function measureAndStore() {
   const rowGap = parseFloat(getComputedStyle(firstCol).marginTop) || 0;
 
   const cols = Math.max(1, Math.round(container.offsetWidth / cardW));
-  // +rowGap in numerator: last row needs no trailing gap
-  const rows = Math.max(1, Math.floor((container.offsetHeight + rowGap) / (cardH + rowGap)));
+  // Auch die erste Zeile hat den Abstand oben
+  const rows = Math.max(1, Math.floor(container.offsetHeight / (cardH + rowGap)));
   const fits = cols * rows;
 
   setTileLimit(fits);
