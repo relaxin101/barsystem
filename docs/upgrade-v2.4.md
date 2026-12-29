@@ -98,9 +98,9 @@ Den Abschnitt „Benachrichtigungen“ sehen alle Admins, „Aussendungen“, �
 - [ ] Texte der Aussendungen auf HTML prüfen (Punkt 5).
 
 **Nach dem Update**
+- [ ] [Smoketest](#smoketest) durchgehen.
 - [ ] Unter „Aussendungen“ bei jeder Zeile „Nächster Versand“ prüfen.
 - [ ] Vereinsname und Anschrift in `static/mail/layout.jinja` eintragen.
-- [ ] Mit „Test-Email“ eine Mail an sich selbst schicken und im Versandprotokoll nachsehen.
 - [ ] „Einstellungen“ → „Benachrichtigungen“: „Admin-Adressen“ eintragen, Mails bei Schwärzung und Aufbuchung nach Wunsch einschalten.
 - [ ] Bei QR-Code: IBAN und Empfänger eintragen. Den Code mit einer Banking-App scannen, ohne zu überweisen, und Empfänger, IBAN, Betrag und Verwendungszweck vergleichen.
 - [ ] Danach einen kleinen Betrag wirklich überweisen und prüfen, ob die Auto-Aufbuchung ihn beim richtigen Mitglied bucht.
@@ -111,11 +111,29 @@ Den Abschnitt „Benachrichtigungen“ sehen alle Admins, „Aussendungen“, �
 ```bash
 docker compose exec app /app/.venv/bin/flask backup   # Backup (App läuft noch)
 make prod-update                        # Update + Migrationen
-curl -s http://localhost/healthz        # Prüfen: DB ok, neue Version
+curl -s http://localhost/healthz        # Prüfen: DB ok
 docker compose logs app | tail -50
 ```
 
 Wer auf SMTP umsteigt, trägt die `SMTP_*`-Werte in die `.env` ein und startet mit `docker compose up -d` neu.
+
+## Smoketest
+
+Direkt nach dem Update, mit einem Testmitglied. Solange die Benachrichtigungen aus Schritt 4 an sind, bekommen auch echte Mitglieder bei Aufbuchung oder Schwärzung eine Mail. Also am besten außerhalb des Barbetriebs testen. Ohne eingerichteten Mailversand entfallen die Schritte 3 und 9 und die Mails in 5, 7 und 8.
+
+1. [ ] `docker compose ps -a`: `db` und `app` laufen, `db-init` ist mit `Exited (0)` beendet. `curl -s http://localhost/healthz` meldet `"status":"ok"`, die Version steht dort auf `unknown`. `docker compose exec app grep ^version pyproject.toml` zeigt `2.4.0`.
+2. [ ] Barliste öffnen, dann im Adminpanel jede Seite im Menü einmal anklicken. Keine zeigt einen Fehler, Farben und Logo stimmen.
+3. [ ] „Aussendungen“: Betreff und Nachricht ausfüllen, bei „Test-Email“ die eigene Adresse eintragen und senden. Die Mail kommt an. Im Versandprotokoll steht sie nicht, Test-Mails gehen direkt raus.
+4. [ ] „Mitglieder“: ein Testmitglied mit eigener E-Mail-Adresse und Schwärzungsgrenze 0 anlegen. Unter „Einstellungen“ → „Benachrichtigungen“ die Mails bei Schwärzung und Aufbuchung einschalten.
+5. [ ] „Guthaben“: dem Testmitglied 10 € gutschreiben. Als Beschreibung „Smoketest“ eintragen, ohne Beschreibung lehnt das Formular ab. Das Guthaben ist 10 €. Nach ein bis zwei Minuten steht die Aufbuchung im Versandprotokoll unter „Gesendet“, und die Mail ist da.
+6. [ ] Barliste: für das Testmitglied einen Artikel buchen, das Guthaben sinkt um den Preis. Unter „Buchungen“ diese Buchung stornieren, das Guthaben ist wieder 10 €.
+7. [ ] „Guthaben“: das Testmitglied mit 11 € belasten. Es ist geschwärzt, „Buchen“ ist auf seiner Seite gesperrt, und die Mail zur Schwärzung kommt an.
+8. [ ] 1 € gutschreiben. Das Guthaben ist 0 €, die Schwärzung ist aufgehoben, und die Mail nennt beides.
+9. [ ] Versandprotokoll: drei Einträge für das Testmitglied, alle unter „Gesendet“, keiner unter „Wartet“ oder „Fehler“.
+10. [ ] `docker compose logs app | grep -E "ERROR|Traceback"` gibt nichts aus.
+11. [ ] Aufräumen: Testmitglied auf inaktiv stellen und die Benachrichtigungen wieder so einstellen, wie sie sein sollen.
+
+Schlägt ein Schritt fehl: `docker compose logs app | tail -100` ansehen. Lassen sich Buchungen nicht richtig durchführen, zurück auf die alte Version, siehe [Rollback](#rollback).
 
 ## Backup einspielen
 
